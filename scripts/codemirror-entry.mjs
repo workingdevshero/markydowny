@@ -167,17 +167,27 @@ function stickyTopPanels(topInset) {
     return ViewPlugin.fromClass(class {
         constructor(view) {
             this.view = view;
+            const panels = () => view.dom.querySelector(':scope > .cm-panels-top');
+            const apply = (top) => {
+                const el = panels();
+                if (el && el.style.top !== top) el.style.top = top;
+            };
             this.place = () => {
-                const panels = view.dom.querySelector(':scope > .cm-panels-top');
-                if (!panels) return;
-                const top = `${Math.max(0, topInset())}px`;
-                if (panels.style.top !== top) panels.style.top = top;
+                if (panels()) apply(`${Math.max(0, topInset())}px`);
+            };
+            // Inside an update CodeMirror asks plugins not to read layout, so the read waits for
+            // its measure phase, which runs once the DOM is updated (the panel included, when this
+            // update opened it).
+            this.measure = {
+                key: this,
+                read: () => (panels() ? `${Math.max(0, topInset())}px` : null),
+                write: (top) => { if (top) apply(top); },
             };
             window.addEventListener('scroll', this.place, { passive: true });
             window.addEventListener('resize', this.place);
-            this.place();
+            view.requestMeasure(this.measure);
         }
-        update() { this.place(); }
+        update() { this.view.requestMeasure(this.measure); }
         destroy() {
             window.removeEventListener('scroll', this.place);
             window.removeEventListener('resize', this.place);
