@@ -176,7 +176,8 @@ test('the vendored editor bundle exposes window.MarkyCodeMirror', () => {
 test('find and replace is in the editor bundle, so it loads on first edit and not before', () => {
     const entry = fs.readFileSync(path.join(root, 'scripts', 'codemirror-entry.mjs'), 'utf8');
     assert.match(entry, /from '@codemirror\/search'/);
-    assert.match(entry, /search\(\)/);
+    // At the top of the editor, above the text, not CodeMirror's default of the bottom (#86).
+    assert.match(entry, /search\(\{ top: true \}\)/);
     assert.match(entry, /keymap\.of\(\[\.\.\.searchKeymap/);
     const bundle = fs.readFileSync(path.join(root, 'js', 'vendor', 'codemirror.js'), 'utf8');
     // The search panel's own strings, as @codemirror/search builds it.

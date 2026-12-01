@@ -73,7 +73,7 @@ That keeps diffs small and means saving never fights a formatter or another tool
 
 ## Find and replace
 
-Press <kbd>⌘F</kbd> (<kbd>Ctrl+F</kbd>) while editing to open find and replace at the bottom of the editor. It searches the markdown source, with options for case, whole words and regular expressions, and replaces one match at a time or all of them. Press <kbd>Esc</kbd> to close it. Undo takes back a replacement like any other edit.
+Press <kbd>⌘F</kbd> (<kbd>Ctrl+F</kbd>) while editing to open find and replace at the top of the editor, above the text. It searches the markdown source, with options for case, whole words and regular expressions, and replaces one match at a time or all of them. Press <kbd>Esc</kbd> to close it. Undo takes back a replacement like any other edit.
 
 While you're reading rather than editing, <kbd>⌘F</kbd> is the browser's own find.
 
