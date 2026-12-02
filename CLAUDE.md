@@ -8,3 +8,4 @@ Written by the fleet's agents while addressing review feedback. No person has re
 - Bump `version` in `plugins/markychecky/.claude-plugin/plugin.json` whenever anything under `plugins/markychecky` changes. People who already installed the plugin only get new files when that version changes.
 - CI runs `cargo test` on Windows. In `src-tauri`, take paths apart with `Path::components()` and build expected paths in tests with `MAIN_SEPARATOR`; string checks against `/` fail there.
 - Canonicalize a file path before a `src-tauri` command returns it to the web view. The front end compares paths as plain strings, so a symlink, or `/tmp` against `/private/tmp`, would not match.
+- Tauri puts a nonce into the CSP's `style-src`, which makes `'unsafe-inline'` ignored, so a `<style>` added at runtime needs the page's nonce (see `pageStyleNonce` in `scripts/codemirror-entry.mjs`) or it is silently dropped in the app.

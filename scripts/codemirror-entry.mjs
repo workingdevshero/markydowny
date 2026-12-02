@@ -48,17 +48,36 @@ const theme = EditorView.theme({
         boxShadow: '0 -8px 24px color-mix(in srgb, var(--text) 6%, transparent)',
     },
     '&.cm-editor .cm-panels-top': { borderBottom: '1px solid var(--border)' },
+    // The panel's children are inline (field, Next, Previous, All, three option labels, a <br>,
+    // then the replace field, Replace and Replace all): lay them out as one wrapping row with a
+    // steady gap, so the options don't run together, and turn the <br> into a full-width break
+    // that puts the replace row on a line of its own.
     '.cm-panel.cm-search': {
-        padding: '10px 36px 10px 0',
+        display: 'flex',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        gap: '8px',
+        padding: '10px 40px 10px 0',
         fontSize: '0.9rem',
         lineHeight: '1.4',
+    },
+    '.cm-panel.cm-search input, .cm-panel.cm-search button, .cm-panel.cm-search label': { margin: '0' },
+    '.cm-panel.cm-search br': {
+        content: '""',
+        display: 'block',
+        flexBasis: '100%',
+        width: '100%',
+        height: '0',
     },
     '.cm-panel.cm-search label': {
         fontSize: '0.85rem',
         color: 'var(--text-muted)',
         display: 'inline-flex',
         alignItems: 'center',
-        gap: '4px',
+        gap: '6px',
+        padding: '0 4px',
+        whiteSpace: 'nowrap',
+        cursor: 'pointer',
     },
     '.cm-panel.cm-search input[type=checkbox]': { accentColor: 'var(--accent)', margin: '0' },
     '&.cm-editor .cm-textfield': {
@@ -91,7 +110,7 @@ const theme = EditorView.theme({
         '&:active': { backgroundImage: 'none', backgroundColor: 'var(--accent-soft)' },
     },
     '.cm-panel.cm-search [name=close]': {
-        top: '8px',
+        top: '10px',
         right: '6px',
         width: '28px',
         height: '28px',
@@ -141,6 +160,53 @@ const richHighlight = HighlightStyle.define([
     { tag: tags.comment, color: 'var(--text-muted)', fontStyle: 'italic' },
 ]);
 
+// CodeMirror's top panels (find and replace) stick to the top of the window as the page scrolls,
+// which here is under the top bar and the formatting toolbar. Stick them just below whatever
+// covers the window's top instead, so the panel stays in sight above the text.
+function stickyTopPanels(topInset) {
+    return ViewPlugin.fromClass(class {
+        constructor(view) {
+            this.view = view;
+            const panels = () => view.dom.querySelector(':scope > .cm-panels-top');
+            const apply = (top) => {
+                const el = panels();
+                if (el && el.style.top !== top) el.style.top = top;
+            };
+            this.place = () => {
+                if (panels()) apply(`${Math.max(0, topInset())}px`);
+            };
+            // Inside an update CodeMirror asks plugins not to read layout, so the read waits for
+            // its measure phase, which runs once the DOM is updated (the panel included, when this
+            // update opened it).
+            this.measure = {
+                key: this,
+                read: () => (panels() ? `${Math.max(0, topInset())}px` : null),
+                write: (top) => { if (top) apply(top); },
+            };
+            window.addEventListener('scroll', this.place, { passive: true });
+            window.addEventListener('resize', this.place);
+            view.requestMeasure(this.measure);
+        }
+        update() { this.view.requestMeasure(this.measure); }
+        destroy() {
+            window.removeEventListener('scroll', this.place);
+            window.removeEventListener('resize', this.place);
+        }
+    });
+}
+
+// CodeMirror styles itself (its base theme, the theme above, the find panel) by adding a <style>
+// element at runtime. In the desktop app Tauri puts a nonce on the page's own <style> and into the
+// CSP's style-src, and a nonce makes the browser ignore 'unsafe-inline', so a <style> without it is
+// blocked and the editor is left unstyled. Give CodeMirror the page's nonce: the browser hides the
+// attribute once the page has loaded, but the element's nonce property still reads it. On the
+// website there is no nonce and this is empty, which CodeMirror takes as none.
+function pageStyleNonce() {
+    if (typeof document === 'undefined') return '';
+    const style = document.querySelector('style[nonce]');
+    return (style && (style.nonce || style.getAttribute('nonce'))) || '';
+}
+
 /**
  * An editor for `doc` in `parent`. options: { lineSeparator, onChange(update), onSelect(update),
  * onUpdate(update), topInset(), mode, isMac, resolveImage(src), openLink(href),
@@ -173,9 +239,13 @@ export function createState(doc, options = {}) {
             EditorView.lineWrapping,
             markdown({ base: markdownLanguage }),
             modeCompartment.of(modeExtension(mode, options)),
-            search(),
+            // At the top, as chrome above the text like the toolbar, rather than CodeMirror's default
+            // of the bottom.
+            search({ top: true }),
+            stickyTopPanels(topInset),
             keymap.of([...searchKeymap, ...defaultKeymap, ...historyKeymap]),
             theme,
+            EditorView.cspNonce.of(pageStyleNonce()),
             EditorView.contentAttributes.of({ 'aria-label': 'Markdown source', spellcheck: 'true' }),
             EditorView.scrollMargins.of(() => ({ top: topInset() })),
             EditorView.updateListener.of(update => {

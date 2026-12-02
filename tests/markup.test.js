@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const vm = require('node:vm');
 
 const root = path.join(__dirname, '..');
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
@@ -176,7 +177,8 @@ test('the vendored editor bundle exposes window.MarkyCodeMirror', () => {
 test('find and replace is in the editor bundle, so it loads on first edit and not before', () => {
     const entry = fs.readFileSync(path.join(root, 'scripts', 'codemirror-entry.mjs'), 'utf8');
     assert.match(entry, /from '@codemirror\/search'/);
-    assert.match(entry, /search\(\)/);
+    // At the top of the editor, above the text, not CodeMirror's default of the bottom (#86).
+    assert.match(entry, /search\(\{ top: true \}\)/);
     assert.match(entry, /keymap\.of\(\[\.\.\.searchKeymap/);
     const bundle = fs.readFileSync(path.join(root, 'js', 'vendor', 'codemirror.js'), 'utf8');
     // The search panel's own strings, as @codemirror/search builds it.
@@ -185,6 +187,22 @@ test('find and replace is in the editor bundle, so it loads on first edit and no
     // Nothing else loads it: the page names only the lazily loaded bundle (see above).
     assert.doesNotMatch(html, /codemirror|cm-search/i);
     assert.doesNotMatch(app, /<script[^>]*search/i);
+});
+
+test('the editor gives its injected styles the page\'s CSP nonce, so they load in the desktop app', () => {
+    // Tauri puts a nonce on the page's <style> and in style-src, which makes 'unsafe-inline'
+    // ignored: CodeMirror's own <style> needs the same nonce or the editor is left unstyled.
+    const bundle = fs.readFileSync(path.join(root, 'js', 'vendor', 'codemirror.js'), 'utf8');
+    const context = {};
+    vm.createContext(context);
+    vm.runInContext(bundle, context);
+    const cm = context.MarkyCodeMirror;
+    // The nonce is read when an editor is made, from the page's own <style>.
+    context.document = { querySelector: (sel) => (sel === 'style[nonce]' ? { nonce: '1234' } : null) };
+    assert.equal(cm.createState('# hi').facet(cm.EditorView.cspNonce), '1234');
+    // The website has no nonce: none is given, and CodeMirror adds its <style> as before.
+    context.document = { querySelector: () => null };
+    assert.equal(cm.createState('# hi').facet(cm.EditorView.cspNonce), '');
 });
 
 test('⌘F opens find and replace only while editing; viewing keeps the browser\'s find', () => {
