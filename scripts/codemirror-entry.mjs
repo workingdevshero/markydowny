@@ -195,6 +195,18 @@ function stickyTopPanels(topInset) {
     });
 }
 
+// CodeMirror styles itself (its base theme, the theme above, the find panel) by adding a <style>
+// element at runtime. In the desktop app Tauri puts a nonce on the page's own <style> and into the
+// CSP's style-src, and a nonce makes the browser ignore 'unsafe-inline', so a <style> without it is
+// blocked and the editor is left unstyled. Give CodeMirror the page's nonce: the browser hides the
+// attribute once the page has loaded, but the element's nonce property still reads it. On the
+// website there is no nonce and this is empty, which CodeMirror takes as none.
+function pageStyleNonce() {
+    if (typeof document === 'undefined') return '';
+    const style = document.querySelector('style[nonce]');
+    return (style && (style.nonce || style.getAttribute('nonce'))) || '';
+}
+
 /**
  * An editor for `doc` in `parent`. options: { lineSeparator, onChange(update), onSelect(update),
  * onUpdate(update), topInset(), mode, isMac, resolveImage(src), openLink(href),
@@ -233,6 +245,7 @@ export function createState(doc, options = {}) {
             stickyTopPanels(topInset),
             keymap.of([...searchKeymap, ...defaultKeymap, ...historyKeymap]),
             theme,
+            EditorView.cspNonce.of(pageStyleNonce()),
             EditorView.contentAttributes.of({ 'aria-label': 'Markdown source', spellcheck: 'true' }),
             EditorView.scrollMargins.of(() => ({ top: topInset() })),
             EditorView.updateListener.of(update => {
