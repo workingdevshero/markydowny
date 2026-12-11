@@ -22,6 +22,7 @@ mod backups;
 mod bundled_helpers;
 mod crash_reporting;
 mod docs;
+mod export;
 mod images;
 #[cfg(unix)]
 pub mod markychecky;
@@ -57,6 +58,10 @@ const NEW_TAB_MENU_ID: &str = "new-tab";
 /// File > Save As… (⇧⌘S), handled by the front window's page (`SAVE_AS_EVENT`).
 const SAVE_AS_MENU_ID: &str = "save-as";
 const SAVE_AS_EVENT: &str = "save-as";
+/// File > Export's items are this prefix followed by the format ("html", "pdf", "docx"), which
+/// `EXPORT_EVENT` hands the front window's page.
+const EXPORT_MENU_PREFIX: &str = "export:";
+const EXPORT_EVENT: &str = "export";
 /// Open Recent entries are this prefix followed by the entry's index in the list.
 const RECENT_MENU_PREFIX: &str = "open-recent:";
 const CLEAR_RECENT_MENU_ID: &str = "clear-recent";
@@ -524,6 +529,56 @@ fn save_document_as(
     state.router.lock().unwrap().set_showing(label, Some(&path));
     note_recent(&app, vec![path.clone()]);
     Ok(Some(document_for(&path, content)))
+}
+
+/// File > Export (HTML, Word): shows the Save panel for `format` ("html" or "docx"), named
+/// `name`, in the folder of the window's document (`path`; the last opened file's folder while
+/// untitled), and writes `content` (the export the page made) where it says, with the format's
+/// extension (see `export::export_path`). Returns the file written, or `None` when the panel was
+/// cancelled.
+#[tauri::command(async)]
+fn export_document(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    path: Option<String>,
+    name: String,
+    format: String,
+    content: Vec<u8>,
+) -> Result<Option<String>, save::SaveError> {
+    let Some(format) = export::format(&format) else {
+        return Err(save::SaveError::Failed {
+            message: format!("Can't export as {format}"),
+        });
+    };
+    let file = path.filter(|p| !p.is_empty()).map(PathBuf::from);
+    let (_, start) = save::save_panel_start(file.as_deref(), &name, || {
+        state.recent.lock().unwrap().last_folder()
+    });
+    let mut dialog = app
+        .dialog()
+        .file()
+        .add_filter(format.label, format.extensions)
+        .set_file_name(&name);
+    if let Some(dir) = start {
+        dialog = dialog.set_directory(dir);
+    }
+    let Some(picked) = dialog.blocking_save_file() else {
+        return Ok(None);
+    };
+    let picked = picked.into_path().map_err(|e| save::SaveError::Failed {
+        message: e.to_string(),
+    })?;
+    let (target, replace) = export::export_path(&picked, format);
+    export::write_export(&target, &content, replace)?;
+    Ok(Some(target.to_string_lossy().into_owned()))
+}
+
+/// File > Export > PDF…: the window's print dialog, whose Save as PDF (Print to File on Linux,
+/// Microsoft Print to PDF on Windows) keeps the text text. The page has put the document alone
+/// on paper first. Runs on the main thread, as the print dialog has to.
+#[tauri::command]
+fn print_document(window: WebviewWindow) -> Result<(), String> {
+    window.print().map_err(|e| e.to_string())
 }
 
 /// Asks whether to throw away unsaved changes (closing the window, leaving the editor).
@@ -1347,6 +1402,17 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let save_as = MenuItemBuilder::with_id(SAVE_AS_MENU_ID, "Save As…")
         .accelerator("CmdOrCtrl+Shift+S")
         .build(app)?;
+    let export = Submenu::with_items(
+        app,
+        "Export",
+        true,
+        &[
+            &MenuItemBuilder::with_id(format!("{EXPORT_MENU_PREFIX}html"), "HTML…").build(app)?,
+            &MenuItemBuilder::with_id(format!("{EXPORT_MENU_PREFIX}pdf"), "PDF…").build(app)?,
+            &MenuItemBuilder::with_id(format!("{EXPORT_MENU_PREFIX}docx"), "Word Document…")
+                .build(app)?,
+        ],
+    )?;
     let quit = MenuItemBuilder::with_id(QUIT_MENU_ID, format!("Quit {}", app.package_info().name))
         .accelerator("CmdOrCtrl+Q")
         .build(app)?;
@@ -1376,14 +1442,15 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
                 submenu.insert(&recent, 3)?;
                 submenu.insert(&PredefinedMenuItem::separator(app)?, 4)?;
                 submenu.insert(&save_as, 5)?;
-                submenu.insert(&PredefinedMenuItem::separator(app)?, 6)?;
+                submenu.insert(&export, 6)?;
+                submenu.insert(&PredefinedMenuItem::separator(app)?, 7)?;
                 has_file_menu = true;
                 break;
             }
         }
     }
     // Tauri's default menu has no File menu on Linux, so New (Ctrl+N), Open… (Ctrl+O), Open
-    // Recent, Save As… (Ctrl+Shift+S) and Quit (Ctrl+Q) get one of their own there. No New Tab: tabs are native macOS tabs.
+    // Recent, Save As… (Ctrl+Shift+S), Export and Quit (Ctrl+Q) get one of their own there. No New Tab: tabs are native macOS tabs.
     if !has_file_menu {
         let file = Submenu::with_items(
             app,
@@ -1395,6 +1462,7 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
                 &recent,
                 &PredefinedMenuItem::separator(app)?,
                 &save_as,
+                &export,
                 &PredefinedMenuItem::separator(app)?,
                 &PredefinedMenuItem::close_window(app, None)?,
                 &quit,
@@ -1448,6 +1516,8 @@ pub fn run() {
             watch_folder,
             write_document,
             save_document_as,
+            export_document,
+            print_document,
             confirm_discard,
             write_backup,
             remove_backup,
@@ -1466,6 +1536,7 @@ pub fn run() {
                 let recent = id
                     .strip_prefix(RECENT_MENU_PREFIX)
                     .and_then(|i| i.parse().ok());
+                let export = id.strip_prefix(EXPORT_MENU_PREFIX);
                 if id == OPEN_MENU_ID {
                     let preferred = focused_window(app).map(|w| w.label().to_string());
                     open_with_dialog(app, preferred);
@@ -1474,6 +1545,10 @@ pub fn run() {
                 } else if id == SAVE_AS_MENU_ID {
                     if let Some(label) = front_window(app) {
                         let _ = app.emit_to(label.as_str(), SAVE_AS_EVENT, ());
+                    }
+                } else if let Some(format) = export {
+                    if let Some(label) = front_window(app) {
+                        let _ = app.emit_to(label.as_str(), EXPORT_EVENT, format);
                     }
                 } else if id == QUIT_MENU_ID {
                     quit(app);

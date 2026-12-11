@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <!-- Generated from docs/export.md by scripts/build-docs.mjs. Edit the markdown, then run npm run docs. -->
+    <title>Export · Markydowny docs</title>
+    <meta name="description" content="Export a markdown document from Markydowny as a web page (HTML), a searchable PDF, or a Word document (.docx), in the app or in your browser.">
+    <link rel="canonical" href="https://markydowny.com/docs/export/">
+    <meta property="og:type" content="article">
+    <meta property="og:url" content="https://markydowny.com/docs/export/">
+    <meta property="og:title" content="Export · Markydowny docs">
+    <meta property="og:description" content="Export a markdown document from Markydowny as a web page (HTML), a searchable PDF, or a Word document (.docx), in the app or in your browser.">
+    <meta property="og:image" content="https://markydowny.com/og-image.png">
+    <meta property="og:site_name" content="Markydowny">
+    <link rel="icon" type="image/x-icon" href="/favicon.ico">
+    <link rel="apple-touch-icon" href="/marky.png">
+    <link rel="stylesheet" href="/docs/docs.css">
+</head>
+<body>
+    <a class="skip-link" href="#content">Skip to content</a>
+    <header class="topbar">
+        <a class="brand" href="/">
+            <img src="/marky.png" alt="" class="brand-mark" />
+            <span>Markydowny</span>
+        </a>
+        <nav class="topbar-nav" aria-label="Site">
+            <a class="current-section" href="/docs/">Docs</a>
+            <a href="/docs/install/">Download</a>
+            <a class="btn btn-primary" href="/">Open a file</a>
+        </nav>
+    </header>
+    <div class="docs-layout">
+        <nav class="docs-nav" aria-label="Documentation">
+            <ul>
+                <li><a href="/docs/">Getting started</a></li>
+                <li><a href="/docs/live-reload/">Live reload &amp; Follow</a></li>
+                <li><a href="/docs/claude-code/">Watching Claude Code</a></li>
+                <li><a href="/docs/markychecky/">markychecky</a></li>
+                <li><a href="/docs/editor/">Editor</a></li>
+                <li><a href="/docs/export/" aria-current="page">Export</a></li>
+                <li><a href="/docs/tabs/">Tabs &amp; windows</a></li>
+                <li><a href="/docs/install/">Download</a></li>
+                <li><a href="/docs/shortcuts/">Keyboard shortcuts</a></li>
+                <li><a href="/docs/privacy/">Privacy</a></li>
+                <li><a href="/docs/faq/">FAQ</a></li>
+            </ul>
+        </nav>
+        <main class="docs-content" id="content">
+<h1 id="export">Export</h1>
+<p>Click <strong>Export</strong> in the header and pick a format. In the app, the same three are under <strong>File &gt; Export</strong>. An export is of the document as it is on screen, with edits you haven&#39;t saved yet. The markdown file itself isn&#39;t changed.</p>
+<table>
+<thead>
+<tr>
+<th>Format</th>
+<th>What you get</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>Web page</strong> (<code>.html</code>)</td>
+<td>One HTML file styled like Markydowny&#39;s rendered view, light or dark to match the reader&#39;s system. Images Markydowny can reach are saved inside the file, so it works offline and anywhere you move it.</td>
+</tr>
+<tr>
+<td><strong>PDF</strong></td>
+<td>The print dialog, with only the document on the page, on white. Choose <strong>Save as PDF</strong> (on Linux, <strong>Print to File</strong>; on Windows, <strong>Microsoft Print to PDF</strong>). The text stays text, so you can search the PDF and copy from it.</td>
+</tr>
+<tr>
+<td><strong>Word document</strong> (<code>.docx</code>)</td>
+<td>A document for Word and other word processors. Headings use Word&#39;s heading styles, so they show up in the navigation pane. Bold, italic, strikethrough, code, links, lists, task lists, quotes, code blocks, tables, rules and images all come across.</td>
+</tr>
+</tbody></table>
+<h2 id="where-its-saved"><a class="heading-anchor" href="#where-its-saved" aria-label="Link to this section">#</a>Where it&#39;s saved</h2>
+<table>
+<thead>
+<tr>
+<th>Where</th>
+<th>Web page and Word document</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>The app</td>
+<td>The Save panel, named after the document (<code>README.md</code> becomes <code>README.html</code> or <code>README.docx</code>), in the document&#39;s folder</td>
+</tr>
+<tr>
+<td>Chrome, Edge and other Chromium browsers</td>
+<td>The browser&#39;s Save dialog, named the same way</td>
+</tr>
+<tr>
+<td>Safari and Firefox</td>
+<td>A download, usually to your Downloads folder</td>
+</tr>
+</tbody></table>
+<p>In the app, a name typed without the extension gets it added, so an export never replaces the markdown file it came from.</p>
+<p>PDFs are named in the print dialog. Browsers suggest the document&#39;s name (<code>README</code>).</p>
+<h2 id="images"><a class="heading-anchor" href="#images" aria-label="Link to this section">#</a>Images</h2>
+<p>Images in the document go into the web page and the Word document when Markydowny can read them:</p>
+<ul>
+<li>In the app, images stored next to the document (any path relative to it).</li>
+<li>On the web, images from a folder you dropped, and images written into the markdown as <code>data:</code> URLs.</li>
+<li>Images on the web (<code>https://…</code>) stay links in a web page. In a Word document they show their alt text, linked to the image.</li>
+</ul>
+<p>A picture Word can&#39;t hold, such as SVG or WebP, is converted to PNG first. An image Markydowny can&#39;t reach shows its alt text in a Word document. In a web page it keeps its path, so it still shows if you save the page next to the image.</p>
+<h2 id="good-to-know"><a class="heading-anchor" href="#good-to-know" aria-label="Link to this section">#</a>Good to know</h2>
+<ul>
+<li>Scripts in the markdown&#39;s HTML are left out of an exported web page.</li>
+<li>Word has no in-document anchors like a web page&#39;s, so <code>#section</code> links go to a bookmark on the heading instead. Links to other markdown files keep their text but don&#39;t link anywhere.</li>
+<li>On the web, printing the page any other way (<kbd>⌘P</kbd>, or the browser&#39;s menu) also prints only the document.</li>
+</ul>
+        </main>
+    </div>
+    <footer class="footer">
+        <div class="footer-credit">
+            Made by <a href="https://workingdevshero.com" target="_blank" rel="noopener noreferrer">Working Devs Hero</a>
+        </div>
+        <div class="footer-links">
+                <a href="https://workingdevshero.com" target="_blank" rel="noopener noreferrer" title="Website">
+                    <img src="/web.svg" alt="Website" class="footer-icon" />
+                </a>
+                <a href="https://discord.gg/UxNXrBukjZ" target="_blank" rel="noopener noreferrer" title="Discord">
+                    <img src="/discord.svg" alt="Discord" class="footer-icon" />
+                </a>
+                <a href="https://github.com/workingdevshero" target="_blank" rel="noopener noreferrer" title="GitHub">
+                    <img src="/github.svg" alt="GitHub" class="footer-icon" />
+                </a>
+                <a href="https://x.com/workingdevshero" target="_blank" rel="noopener noreferrer" title="X">
+                    <img src="/x.svg" alt="X" class="footer-icon" />
+                </a>
+        </div>
+    </footer>
+</body>
+</html>

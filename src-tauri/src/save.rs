@@ -107,6 +107,11 @@ pub fn save_panel_start(
 /// Save panel asked about replacing that very file); otherwise the file is created, and the
 /// save is refused if something is already there.
 pub fn save_new(path: &Path, content: &str, replace: bool) -> Result<(), SaveError> {
+    save_new_bytes(path, content.as_bytes(), replace)
+}
+
+/// `save_new` for any bytes (an export, which needn't be text).
+pub fn save_new_bytes(path: &Path, content: &[u8], replace: bool) -> Result<(), SaveError> {
     let failed = |e: io::Error| SaveError::Failed {
         message: format!("Can't save {}: {e}", path.display()),
     };
@@ -116,7 +121,7 @@ pub fn save_new(path: &Path, content: &str, replace: bool) -> Result<(), SaveErr
                 message: format!("{} is not a file", path.display()),
             })
         }
-        Ok(_) if replace => return write_atomically(path, content.as_bytes(), || Ok(())),
+        Ok(_) if replace => return write_atomically(path, content, || Ok(())),
         _ => {}
     }
     let mut file = match OpenOptions::new().write(true).create_new(true).open(path) {
@@ -128,9 +133,7 @@ pub fn save_new(path: &Path, content: &str, replace: bool) -> Result<(), SaveErr
         }
         Err(e) => return Err(failed(e)),
     };
-    let written = file
-        .write_all(content.as_bytes())
-        .and_then(|()| file.sync_all());
+    let written = file.write_all(content).and_then(|()| file.sync_all());
     if let Err(e) = written {
         drop(file);
         let _ = fs::remove_file(path);

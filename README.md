@@ -21,6 +21,7 @@ A simple, beautiful markdown viewer — on the web at [markydowny.com](https://m
 - 💾 **Unsaved work is kept**: about a second after each change, a backup of every document with unsaved changes (untitled ones too) goes to the app's own storage, or the browser's. After a quit, a crash or a closed tab, it comes back still unsaved: at the next launch in the desktop app, which no longer asks about unsaved changes when you quit, and from **Restore** on the drop zone on the web. Only ⌘S and Save As write your files
 - 🔤 **Formatting toolbar**: while editing, headings, quotes, code blocks, bold (⌘B), italic (⌘I), strikethrough (⌘⇧X), inline code (⌘⇧C), links (⌘K) and bulleted, numbered and task lists (⌘⇧8, ⌘⇧7, ⌘⇧9), with ⌘⌥0–3 for paragraph and headings (Ctrl instead of ⌘ outside the Mac). It edits the markdown in the document's own style (`*` or `_`, `-` or `*`) and shows the formatting at the cursor
 - ➕ **Insert tables, images and rules**: pick a table's size from a grid (Tab and Shift-Tab move between its cells in Rich mode, and Tab in the last cell adds a row); in the desktop app, pick an image file to link it by its path from the document, with an offer to copy it next to the document if it's elsewhere (on the web, `![alt](path)` goes in for you to fill in)
+- 📤 **Export**: *Export* in the header (File > Export in the desktop app) saves the document, unsaved edits included, as a web page (`.html`, styled like the rendered view, images inside), a PDF (the print dialog's Save as PDF, with only the document on the page and its text searchable) or a Word document (`.docx`, with Word's heading styles, lists, tables, code and images)
 - ◫ **Split view**: beside *Rich* and *Markdown*, *Split* shows the markdown with the rendered document next to it, their scrolling kept in step (⌘/ goes round the three; not offered at phone widths)
 - 📱 **Responsive Design**: Works great on desktop and mobile
 - ↩️ **Easy Reset**: *Open another* takes you back to the drop zone to load another file
@@ -193,6 +194,7 @@ SmartScreen warns the first time one runs: click **More info**, then **Run anywa
 index.html, js/, *.svg, *.png   The web app (served as-is by GitHub Pages from the repo root)
 js/core.js                      Pure helpers shared by web + desktop (unit tested)
 js/format.js                    The editor toolbar's commands, pure functions on the markdown text (unit tested); loaded on first edit
+js/export.js                    Export's web page and Word (.docx) writers, pure functions (unit tested); loaded on first export
 js/app.js                       UI; detects Tauri and switches to native file handling
 js/vendor/marked.umd.js         Vendored markdown parser (refresh with `npm run vendor`)
 js/vendor/codemirror.js         Vendored editor, bundled from scripts/codemirror-entry.mjs by `npm run vendor`; loaded on first edit

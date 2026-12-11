@@ -1234,6 +1234,35 @@
             border-color: color-mix(in srgb, var(--coral) 55%, var(--border));
         }
 
+        /* ---------- Export ---------- */
+
+        /* Shown by app.js while a document is open. */
+        .export-wrap {
+            position: relative;
+            display: inline-flex;
+        }
+
+        .export-wrap[hidden] {
+            display: none;
+        }
+
+        .export-button[aria-expanded="true"] {
+            color: var(--accent);
+            background: var(--accent-soft);
+        }
+
+        /* Under the button's right edge, which is near the window's. */
+        .export-wrap .export-menu {
+            left: auto;
+            right: 0;
+            min-width: 230px;
+        }
+
+        /* Only on paper. */
+        .print-content {
+            display: none !important;
+        }
+
         /* ---------- Editing ---------- */
 
         /* Shown by app.js while a document is open; Save, Save As and Revert only while editing. */
@@ -2111,6 +2140,34 @@
                 display: none !important;
             }
 
+            .export-label {
+                display: none;
+            }
+
+            .export-button {
+                padding: 8px;
+            }
+
+            /* Room for Export beside Follow: Follow keeps its label (and its tooltip) for
+               screen readers only, as the pencil does. */
+            .follow-button {
+                padding: 8px !important;
+            }
+
+            #followLabel {
+                position: absolute;
+                width: 1px;
+                height: 1px;
+                overflow: hidden;
+                clip-path: inset(50%);
+                white-space: nowrap;
+            }
+
+            /* Nor for Export while editing: Done, then Export. */
+            body.editing .export-wrap {
+                display: none !important;
+            }
+
             /* No room for Save As here; its shortcut still works in a narrow window. */
             .save-as-button {
                 display: none !important;
@@ -2287,6 +2344,79 @@
             margin-left: 16px;
         }
 
+
+        /* ---------- Printing: the document alone, on white paper (Export > PDF) ---------- */
+
+        @media print {
+            :root {
+                color-scheme: light;
+                --bg: #ffffff;
+                --surface: #ffffff;
+                --surface-2: #f4f5f7;
+                --text: #1d2635;
+                --text-muted: #5d6879;
+                --border: #d5d9e0;
+                --accent: #2f5aa8;
+                --coral: #ef7f63;
+                --code-bg: #f4f5f7;
+                --shadow: none;
+            }
+
+            @page {
+                margin: 18mm 16mm;
+            }
+
+            body.print-document {
+                background: #ffffff;
+                min-height: 0;
+            }
+
+            body.print-document > :not(#printContent) {
+                display: none !important;
+            }
+
+            body.print-document #printContent {
+                display: block !important;
+                padding: 0;
+                border: 0;
+                border-radius: 0;
+                box-shadow: none;
+                background: none;
+                font-size: 11pt;
+                line-height: 1.55;
+            }
+
+            #printContent pre {
+                white-space: pre-wrap;
+            }
+
+            #printContent table {
+                display: table;
+                width: auto;
+            }
+
+            #printContent img {
+                max-height: none;
+                cursor: auto;
+                transform: none;
+            }
+
+            #printContent pre,
+            #printContent blockquote,
+            #printContent tr,
+            #printContent img {
+                break-inside: avoid;
+            }
+
+            #printContent h1,
+            #printContent h2,
+            #printContent h3,
+            #printContent h4,
+            #printContent h5,
+            #printContent h6 {
+                break-after: avoid;
+            }
+        }
     </style>
 </head>
 <body>
@@ -2316,6 +2446,17 @@
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
                     <span class="back-button-label">Open another</span>
                 </button>
+                <div class="export-wrap" id="exportWrap" hidden>
+                    <button class="btn btn-ghost export-button" id="exportButton" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="exportMenu" title="Export as a web page, a PDF or a Word document">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5"/><path d="M5 21h14"/></svg>
+                        <span class="export-label">Export</span>
+                    </button>
+                    <div class="tool-menu export-menu" id="exportMenu" role="menu" aria-label="Export" hidden>
+                        <button class="tool-menu-item" type="button" role="menuitem" tabindex="-1" data-export="html">Web page <span class="tool-shortcut">.html</span></button>
+                        <button class="tool-menu-item" type="button" role="menuitem" tabindex="-1" data-export="pdf">PDF… <span class="tool-shortcut">.pdf</span></button>
+                        <button class="tool-menu-item" type="button" role="menuitem" tabindex="-1" data-export="docx">Word document <span class="tool-shortcut">.docx</span></button>
+                    </div>
+                </div>
                 <button class="btn btn-ghost revert-button" id="revertButton" type="button" title="Discard unsaved changes" hidden>Revert</button>
                 <button class="btn btn-ghost save-as-button" id="saveAsButton" type="button" hidden>Save As…</button>
                 <button class="btn btn-primary save-button" id="saveButton" type="button" hidden>Save</button>
@@ -2565,6 +2706,9 @@
         </div>
         <div class="lightbox-info" id="lightboxInfo"></div>
     </div>
+
+    <!-- What printing (and Export > PDF) puts on paper: the document alone. Filled by app.js. -->
+    <article class="markdown-content print-content" id="printContent" aria-hidden="true"></article>
 
     <script src="js/vendor/marked.umd.js"></script>
     <script src="js/core.js"></script>
