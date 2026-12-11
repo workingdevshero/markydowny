@@ -64,6 +64,10 @@
     const tableGrid = $('tableGrid');
     const tableSize = $('tableSize');
     const splitPreview = $('splitPreview');
+    const exportWrap = $('exportWrap');
+    const exportButton = $('exportButton');
+    const exportMenu = $('exportMenu');
+    const printContent = $('printContent');
 
     const BLOCK_MARK = 'markydowny-block:';
     const FOLLOW_KEY = 'markydowny.follow';
@@ -75,6 +79,12 @@
     const CODEMIRROR_SRC = 'js/vendor/codemirror.js';
     // The toolbar's commands, loaded with it.
     const FORMAT_SRC = 'js/format.js';
+    // Export's HTML and Word writers, loaded the first time a document is exported.
+    const EXPORT_SRC = 'js/export.js';
+    // How long printing waits for the document's images before printing without them.
+    const PRINT_IMAGE_WAIT_MS = 5000;
+    // How long Export > PDF's filled #printContent waits for the print to start.
+    const PRINT_START_WAIT_MS = 10000;
     const BLOCK_NAMES = {
         paragraph: 'Paragraph',
         h1: 'Heading 1',
@@ -143,6 +153,10 @@
     let editing = null;
     // While Save As is writing (saveDocumentAs), the promise of it: one at a time.
     let savingAs = null;
+    // While an export is being made (exportDocument): one at a time.
+    let exporting = false;
+    // While Export > PDF prints: #printContent already holds the document (beforeprint leaves it).
+    let printPrepared = false;
     // Live reload's changes (and reports of a file gone) that came in while Save As was writing,
     // applied in order once it's done (by then they may be about a file the document no longer
     // is, which ignores them): until then the document stays the one Save As started from, and
@@ -248,6 +262,27 @@
     editButton.addEventListener('click', toggleEditing);
     saveButton.addEventListener('click', saveDocument);
     saveAsButton.addEventListener('click', saveDocumentAs);
+    exportButton.addEventListener('click', () => {
+        if (exportMenu.hidden) openExportMenu('first');
+        else closeExportMenu();
+    });
+    exportButton.addEventListener('keydown', (e) => {
+        if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+        e.preventDefault();
+        openExportMenu(e.key === 'ArrowUp' ? 'last' : 'first');
+    });
+    exportMenu.addEventListener('click', (e) => {
+        const item = e.target.closest('[data-export]');
+        if (!item) return;
+        closeExportMenu();
+        exportButton.focus();
+        exportDocument(item.dataset.export);
+    });
+    exportMenu.addEventListener('keydown', onExportMenuKeydown);
+    // Printing from the browser's own menu (or ⌘P) prints the document too, as on screen.
+    window.addEventListener('beforeprint', () => {
+        if (!printPrepared) fillPrintContent();
+    });
     revertButton.addEventListener('click', () => dispatchEdit({ type: 'revert' }));
     bannerReload.addEventListener('click', () => dispatchEdit({ type: 'reload' }));
     bannerKeep.addEventListener('click', () => dispatchEdit({ type: 'keepMine', text: editorText() }));
@@ -270,6 +305,7 @@
     });
     document.addEventListener('pointerdown', (e) => {
         if (!e.target.closest('.tool-menu-wrap, .table-picker, #tableButton')) closeMenus();
+        if (!e.target.closest('.export-wrap')) closeExportMenu();
     });
     tableGrid.addEventListener('mouseover', (e) => {
         const cell = e.target.closest('.table-cell');
@@ -424,6 +460,9 @@
 
         // File > Save As… (⇧⌘S). The page's own shortcut may have started it already.
         await tauri.event.listen('save-as', () => saveDocumentAs());
+
+        // File > Export: 'html', 'pdf' or 'docx'.
+        await tauri.event.listen('export', (event) => exportDocument(event.payload));
 
         // Quitting: unsaved work goes to its backup first, without asking. It's back next launch.
         await tauri.event.listen('flush-backups', async () => {
@@ -2330,6 +2369,359 @@
         setTimeout(() => URL.revokeObjectURL(url), 10000);
     }
 
+    // ------------------------------------------------------------------
+    // Export: a web page, a PDF (printing) or a Word document
+    // ------------------------------------------------------------------
+
+    function openExportMenu(focus) {
+        closeMenus();
+        exportMenu.hidden = false;
+        exportButton.setAttribute('aria-expanded', 'true');
+        const items = [...exportMenu.querySelectorAll('[role="menuitem"]')];
+        const target = focus === 'last' ? items[items.length - 1] : items[0];
+        if (target) target.focus();
+    }
+
+    function closeExportMenu() {
+        if (exportMenu.hidden) return;
+        exportMenu.hidden = true;
+        exportButton.setAttribute('aria-expanded', 'false');
+    }
+
+    function onExportMenuKeydown(e) {
+        const items = [...exportMenu.querySelectorAll('[role="menuitem"]')];
+        const index = items.indexOf(document.activeElement);
+        let next = null;
+        if (e.key === 'ArrowDown') next = items[(index + 1) % items.length];
+        else if (e.key === 'ArrowUp') next = items[(index - 1 + items.length) % items.length];
+        else if (e.key === 'Home') next = items[0];
+        else if (e.key === 'End') next = items[items.length - 1];
+        else if (e.key === 'Escape') {
+            e.preventDefault();
+            e.stopPropagation();
+            closeExportMenu();
+            exportButton.focus();
+            return;
+        } else if (e.key === 'Tab') {
+            closeExportMenu();
+            return;
+        }
+        if (!next) return;
+        e.preventDefault();
+        next.focus();
+    }
+
+    function loadExport() {
+        return loadScript(EXPORT_SRC, 'MarkyExport');
+    }
+
+    /**
+     * Exports the document on screen as `format` ('html', 'pdf' or 'docx'), as it is now, unsaved
+     * edits included. PDF is printing (the print dialog's Save as PDF), which keeps the text text,
+     * so the PDF can be searched. The others are saved where the reader says: the Save panel in
+     * the app, showSaveFilePicker where the browser has it, a download elsewhere.
+     */
+    async function exportDocument(format) {
+        const source = currentSource;
+        if (!source || exporting || !core.EXPORT_FORMATS[format]) return;
+        const text = editing ? editorText() : source.markdown;
+        if (typeof text !== 'string') return;
+        exporting = true;
+        try {
+            if (format === 'pdf') {
+                await printDocument(source);
+                return;
+            }
+            const type = core.EXPORT_FORMATS[format];
+            const name = core.exportName(core.saveAsName(source), format);
+            // Asked before anything is awaited, while the click still counts as the reader's.
+            const handle = !isDesktop && typeof window.showSaveFilePicker === 'function'
+                ? await window.showSaveFilePicker({
+                    suggestedName: name,
+                    types: [{ description: type.description, accept: { [type.mime]: [`.${type.extension}`] } }],
+                })
+                : null;
+            const bytes = await buildExport(format, source, text);
+            if (isDesktop) {
+                const path = source.kind === 'desktop' ? source.path : null;
+                // The bytes as the request's raw body (a JSON array would take several
+                // characters a byte); the rest as ASCII-only JSON, a header being Latin-1 at most.
+                const request = JSON.stringify({ path, name, format })
+                    .replace(/[\u007f-\uffff]/g, c => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
+                await invoke('export_document', bytes, { headers: { 'x-markydowny-export': request } });
+            } else if (handle) {
+                const writable = await handle.createWritable();
+                try {
+                    await writable.write(bytes);
+                    await writable.close();
+                } catch (err) {
+                    writable.abort().catch(() => {});
+                    throw err;
+                }
+            } else {
+                downloadBytes(bytes, name, type.mime);
+            }
+        } catch (err) {
+            if (err && err.name === 'AbortError') return; // the picker was cancelled
+            console.error('Export failed:', err);
+            alert(`Could not export: ${err && err.message ? err.message : err}`);
+        } finally {
+            exporting = false;
+        }
+    }
+
+    /** The file an export of `text` (the document `source`'s markdown) is: its bytes. */
+    async function buildExport(format, source, text) {
+        const exporter = await loadExport();
+        const title = core.exportTitle(core.saveAsName(source));
+        if (format === 'html') {
+            const body = await exportBody(source, text);
+            return new TextEncoder().encode(exporter.htmlDocument({ title, body }));
+        }
+        const tokens = marked.lexer(text);
+        const images = await exportImages(exporter, exporter.imageSources(tokens), source);
+        return exporter.docx(tokens, { title, images });
+    }
+
+    /**
+     * The rendered document's HTML for a web page of its own: headings with the ids links go to,
+     * the images it can reach put inside it (a web page saved anywhere has no folder to find them
+     * in), and nothing that runs.
+     */
+    async function exportBody(source, text) {
+        const { doc } = buildBlocks(text);
+        const used = new Set();
+        for (const heading of doc.body.querySelectorAll('h1, h2, h3, h4, h5, h6')) {
+            if (!heading.id) heading.id = core.uniqueSlug(heading.textContent, used);
+        }
+        for (const el of doc.body.querySelectorAll('script, iframe, object, embed')) el.remove();
+        for (const el of doc.body.querySelectorAll('*')) {
+            for (const attr of [...el.attributes]) {
+                const scripted = /^on/i.test(attr.name)
+                    || (/^(href|src|action|formaction)$/i.test(attr.name) && /^\s*javascript:/i.test(attr.value));
+                if (scripted) el.removeAttribute(attr.name);
+            }
+        }
+        for (const img of doc.body.querySelectorAll('img[src]')) {
+            const src = img.getAttribute('src');
+            try {
+                const blob = await localImage(src, source);
+                if (blob) img.setAttribute('src', await blobDataUrl(blob));
+            } catch (err) {
+                console.warn('Could not include image', src, err);
+            }
+        }
+        return doc.body.innerHTML;
+    }
+
+    /**
+     * The images a Word document can hold, for each destination in `sources` it can reach:
+     * destination -> { data, type, width, height }. PNG, JPEG and GIF go in as they are; any
+     * other picture (SVG, WebP) is drawn into a PNG.
+     */
+    async function exportImages(exporter, sources, source) {
+        const images = new Map();
+        for (const src of sources) {
+            try {
+                const blob = await localImage(src, source);
+                if (!blob) continue;
+                const picture = await decodeImage(blob);
+                let data = new Uint8Array(await blob.arrayBuffer());
+                let type = exporter.imageType(data);
+                if (!type) {
+                    data = await drawnPng(picture);
+                    type = 'png';
+                }
+                images.set(src, { data, type, width: picture.width, height: picture.height });
+            } catch (err) {
+                console.warn('Could not include image', src, err);
+            }
+        }
+        return images;
+    }
+
+    /**
+     * The picture at `src` (as the document writes it) as a Blob, where the page can reach it: a
+     * data: URL, a file of a dropped folder, or (in the app) a file on disk. Null otherwise, and
+     * for pictures on the web, which stay where they are.
+     */
+    async function localImage(src, source) {
+        if (!src) return null;
+        if (/^data:/i.test(src)) return dataUrlBlob(src);
+        if (core.isExternalUrl(src)) return null;
+        const path = core.resolveRelativePath(source.dir || '', src);
+        if (!path) return null;
+        if (source.kind === 'folder') return folderFiles.get(path) || null;
+        if (source.kind !== 'desktop') return null;
+        await invoke('allow_asset_files', { paths: [path] });
+        const response = await fetch(tauri.core.convertFileSrc(path));
+        return response.ok ? response.blob() : null;
+    }
+
+    /** A data: URL's content, decoded here (fetching one isn't allowed in the app). */
+    function dataUrlBlob(url) {
+        const match = /^data:([^,]*?)(;base64)?,(.*)$/is.exec(url);
+        if (!match) return null;
+        const type = match[1] || 'application/octet-stream';
+        if (!match[2]) return new Blob([decodeURIComponent(match[3])], { type });
+        const binary = atob(match[3].replace(/\s/g, ''));
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+        return new Blob([bytes], { type });
+    }
+
+    function blobDataUrl(blob) {
+        return new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(reader.result);
+            reader.onerror = () => reject(reader.error);
+            reader.readAsDataURL(blob);
+        });
+    }
+
+    /** Loads a picture: { image, width, height } (an image with no size of its own is 300 × 150). */
+    function decodeImage(blob) {
+        return new Promise((resolve, reject) => {
+            const url = URL.createObjectURL(blob);
+            const image = new Image();
+            image.onload = () => {
+                URL.revokeObjectURL(url);
+                resolve({ image, width: image.naturalWidth || 300, height: image.naturalHeight || 150 });
+            };
+            image.onerror = () => {
+                URL.revokeObjectURL(url);
+                reject(new Error('not a picture this browser can show'));
+            };
+            image.src = url;
+        });
+    }
+
+    function drawnPng(picture) {
+        const canvas = document.createElement('canvas');
+        canvas.width = picture.width;
+        canvas.height = picture.height;
+        canvas.getContext('2d').drawImage(picture.image, 0, 0, picture.width, picture.height);
+        return new Promise((resolve, reject) => {
+            canvas.toBlob(async (blob) => {
+                if (!blob) {
+                    reject(new Error('could not draw the picture'));
+                    return;
+                }
+                resolve(new Uint8Array(await blob.arrayBuffer()));
+            }, 'image/png');
+        });
+    }
+
+    /** Web: saves `bytes` as a download named `name`. */
+    function downloadBytes(bytes, name, type) {
+        const url = URL.createObjectURL(new Blob([bytes], { type }));
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = name;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 10000);
+    }
+
+    /**
+     * Puts the document, as it is now, where printing finds it (#printContent, the only thing
+     * on paper while a document is open). Returns a promise of its images having loaded (or
+     * failed), which printing straight from the browser's menu has no time to wait for.
+     */
+    function fillPrintContent() {
+        const source = currentSource;
+        document.body.classList.toggle('print-document', Boolean(source));
+        if (!source) {
+            printContent.replaceChildren();
+            return Promise.resolve();
+        }
+        let nodes;
+        let resolving = Promise.resolve();
+        if (editing) {
+            // The editor's text, rendered as Done would render it.
+            const { doc } = buildBlocks(editorText());
+            resolving = resolveImages(doc, source).catch(() => {});
+            const used = new Set();
+            for (const heading of doc.body.querySelectorAll('h1, h2, h3, h4, h5, h6')) {
+                if (!heading.id) heading.id = core.uniqueSlug(heading.textContent, used);
+            }
+            nodes = [...doc.body.childNodes].map(node => document.importNode(node, true));
+        } else {
+            nodes = [...markdownContent.childNodes].map(node => node.cloneNode(true));
+        }
+        printContent.replaceChildren(...nodes);
+        // Live reload's tints are for the screen.
+        for (const el of printContent.querySelectorAll('.block-changed, .block-removed-before, .block-removed-after')) {
+            el.classList.remove('block-changed', 'block-removed-before', 'block-removed-after');
+        }
+        return resolving.then(() => imagesLoaded(printContent));
+    }
+
+    function imagesLoaded(container) {
+        const pending = [...container.querySelectorAll('img')]
+            .filter(img => !img.complete)
+            .map(img => new Promise(resolve => {
+                img.addEventListener('load', resolve, { once: true });
+                img.addEventListener('error', resolve, { once: true });
+            }));
+        if (pending.length === 0) return Promise.resolve();
+        return Promise.race([
+            Promise.all(pending),
+            new Promise(resolve => setTimeout(resolve, PRINT_IMAGE_WAIT_MS)),
+        ]);
+    }
+
+    /**
+     * Export > PDF: prints the document alone, so the print dialog's Save as PDF (Print to File
+     * on Linux, Microsoft Print to PDF on Windows) makes a PDF whose text can be searched and
+     * copied. The browser names the PDF after the page's title, so that's the document's name
+     * while the dialog is up.
+     */
+    async function printDocument(source) {
+        await fillPrintContent();
+        if (currentSource !== source) return;
+        printPrepared = true;
+        let printing = false;
+        try {
+            if (isDesktop) {
+                await invoke('print_document');
+                // The print may not have started yet (Windows runs it as a script, macOS shows a
+                // sheet): what was filled, its images awaited, stays until afterprint.
+                printing = true;
+                keepPrintPrepared();
+                return;
+            }
+            const title = document.title;
+            document.title = core.exportTitle(core.saveAsName(source));
+            const restore = () => {
+                if (document.title !== title && currentSource === source) showTitle(source.title);
+                else if (document.title !== title) document.title = title;
+            };
+            window.addEventListener('afterprint', restore, { once: true });
+            window.print();
+            // Browsers whose print() returns before the dialog closes still send afterprint.
+        } finally {
+            if (!printing) printPrepared = false;
+        }
+    }
+
+    /** Leaves #printContent as Export > PDF filled it until printing ends (or 10 seconds pass
+     * without it starting). */
+    function keepPrintPrepared() {
+        let timer = null;
+        const done = () => {
+            clearTimeout(timer);
+            window.removeEventListener('beforeprint', started);
+            window.removeEventListener('afterprint', done);
+            printPrepared = false;
+        };
+        const started = () => clearTimeout(timer);
+        window.addEventListener('beforeprint', started, { once: true });
+        window.addEventListener('afterprint', done);
+        timer = setTimeout(done, PRINT_START_WAIT_MS);
+    }
+
     /** Edit / Done, Save, Revert, the conflict banner, the unsaved-changes mark and close guard. */
     function renderEditControls() {
         const on = Boolean(editing);
@@ -3255,6 +3647,7 @@
         backButton.style.display = 'inline-flex';
         fullscreenButton.style.display = 'inline-flex';
         editButton.hidden = false;
+        exportWrap.hidden = false;
         document.body.classList.add('document-open');
         hideMissingNotice();
         showTitle(title);
@@ -3285,6 +3678,10 @@
         backButton.style.display = 'none';
         fullscreenButton.style.display = 'none';
         editButton.hidden = true;
+        exportWrap.hidden = true;
+        closeExportMenu();
+        printContent.replaceChildren();
+        document.body.classList.remove('print-document');
         document.body.classList.remove('document-open');
 
         if (container.classList.contains('fullscreen')) {

@@ -234,6 +234,45 @@ with nothing unsaved, and disabled while the *changed on disk* banner is up.
 - **macOS app.** The same, with ⇧⌘S and File > Save As… after Open Recent in the File menu, the
   Save panel's own *Replace* prompt, and a file open in another tab refused the same way.
 
+### Export
+
+**Export** (`#exportButton`, a download arrow) sits in the top bar while a document is open, in
+the reading view and while editing (at phone width it's icon-only, and hidden while editing). It
+opens a menu (`#exportMenu`): *Web page* (.html), *PDF…* and *Word document* (.docx). ArrowDown on
+the button opens it on the first item; arrows move, Escape closes back to the button. An export is
+of the text on screen, unsaved edits included; the markdown file is never written.
+`js/export.js` loads on the first export, never with the page.
+
+Use a test file with a heading, bold/italic/code, a link, a table, a task list, a fenced code
+block and an image as a `data:` URL (e.g. a 1×1 PNG), so the image travels without a folder.
+
+- **Website, Chromium.** Open it through an Origin Private File System handle
+  (`MarkyApp.openFileHandle`, as in *Live reload*). Stand in `showSaveFilePicker` as in *New file*,
+  returning a handle named by `options.suggestedName`. *Web page*: `suggestedName` is
+  `README.html` for `README.md`, and the file read back is a whole page: `<title>README</title>`,
+  a `<style>`, the table, `<h1 id="...">` ids, and the image as `src="data:image/png..."`. Open it
+  in a new tab (as a blob URL): it looks like the rendered view, in light and dark.
+  *Word document*: `README.docx`, starting with the bytes `PK`; it's a zip holding
+  `word/document.xml` (with `Heading1`, `w:tbl`, `☒`, and the image under `word/media/`).
+  A stand-in that throws `new DOMException('', 'AbortError')` is a cancel: nothing happens, no
+  alert. Edit, type a line, and export again: the line is in the export and not in the file.
+- **PDF.** *PDF…* calls `window.print()`, which a headless round can't drive: stand it in
+  (`window.print = () => { window.printed = { title: document.title, text: printContent.textContent } }`)
+  and press it. `document.title` is the document's name without `.md` while printing (the PDF's
+  suggested name), and `#printContent` holds the document. With print media emulated, a screenshot
+  shows only the document, on white, even in dark mode; `page.pdf()` there gives a PDF whose text
+  can be selected and searched. Ctrl+P while editing prints the edited text.
+- **Website, without the API.** With `window.showSaveFilePicker` deleted by an init script, *Web
+  page* and *Word document* download `README.html` and `README.docx`.
+- **Linux app.** File > Export has *HTML…*, *PDF…* and *Word Document…* after Save As…, and the
+  top bar's Export does the same. *HTML…* and *Word Document…* show the GTK Save dialog filtered to
+  that type, named `README.html` / `README.docx`, in the document's folder; the file written is
+  as above, with images next to the document (`![](marky.png)` in `<checkout>/README.md`'s folder)
+  inside it. A name typed without the extension gets it added (`notes` → `notes.docx`), and
+  typing `README.md` writes `README.md.html`, never the markdown file. Cancelling writes nothing.
+  *PDF…* shows the GTK print dialog; *Print to File* as PDF writes a PDF of the document alone.
+- **macOS app.** The same with the Save panel, and the macOS print panel's *Save as PDF*.
+
 ### Unsaved work is kept (website)
 
 Every document with unsaved changes has a backup in IndexedDB (database `markydowny`, store

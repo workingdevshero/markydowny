@@ -803,6 +803,32 @@
     }
 
     // ------------------------------------------------------------------
+    // Export (js/export.js writes the files; PDF is printing)
+    // ------------------------------------------------------------------
+
+    /** What each export makes: its extension, and the Save dialog's file type. */
+    const EXPORT_FORMATS = {
+        html: { extension: 'html', description: 'Web Page', mime: 'text/html' },
+        pdf: { extension: 'pdf', description: 'PDF', mime: 'application/pdf' },
+        docx: {
+            extension: 'docx',
+            description: 'Word Document',
+            mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        },
+    };
+
+    /** An export's title: the document's file name without its markdown extension ("README"). */
+    function exportTitle(name) {
+        const title = String(name || '').trim().replace(/\.(md|markdown|mdown|mkd|mkdn|txt)$/i, '').trim();
+        return title || 'Untitled';
+    }
+
+    /** The name an export of the file `name` suggests: ("README.md", 'docx') -> "README.docx". */
+    function exportName(name, format) {
+        return `${exportTitle(name)}.${EXPORT_FORMATS[format].extension}`;
+    }
+
+    // ------------------------------------------------------------------
     // Unsaved work kept across quits and crashes
     // ------------------------------------------------------------------
 
@@ -976,6 +1002,9 @@
         saveAction,
         saveAsAction,
         saveAsName,
+        EXPORT_FORMATS,
+        exportTitle,
+        exportName,
         BACKUP_DELAY_MS,
         fingerprint,
         backupStatus,
