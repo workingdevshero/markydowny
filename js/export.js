@@ -148,6 +148,8 @@ img { display: block; max-width: 100%; height: auto; margin: 1.5em auto; border-
             '<meta charset="utf-8">',
             '<meta name="viewport" content="width=device-width, initial-scale=1">',
             '<meta name="generator" content="Markydowny">',
+            // Nothing in the page runs, whatever raw HTML the markdown carried.
+            '<meta http-equiv="Content-Security-Policy" content="script-src \'none\'">',
             `<title>${escapeHtml(title || 'Untitled')}</title>`,
             `<style>\n${HTML_STYLE}\n</style>`,
             '</head>',
@@ -314,6 +316,8 @@ img { display: block; max-width: 100%; height: auto; margin: 1.5em auto; border-
     function htmlText(html) {
         return decodeEntities(String(html)
             .replace(/<!--[\s\S]*?-->/g, '')
+            // A script or a style sheet isn't text the reader sees.
+            .replace(/<(script|style)\b[\s\S]*?<\/\1\s*>/gi, '')
             .replace(/<br\s*\/?>/gi, '\n')
             .replace(/<\/(p|div|li|h[1-6]|tr|blockquote|pre)>/gi, '\n')
             .replace(/<[^>]*>/g, ''));
@@ -388,6 +392,9 @@ img { display: block; max-width: 100%; height: auto; margin: 1.5em auto; border-
         // Numbered lists: each starts its own count ({ id, level, start }); bullets share num 1.
         const orderedNums = [];
         const usedSlugs = new Set();
+        // slug -> its bookmark, each one different although bookmarkName cuts them short.
+        const bookmarks = new Map();
+        const usedBookmarks = new Set();
         let drawingId = 0;
         let bookmarkId = 0;
 
@@ -506,7 +513,7 @@ img { display: block; max-width: 100%; height: auto; margin: 1.5em auto; border-
                         const runs = inline(token.tokens, { ...style, link: true });
                         const href = token.href || '';
                         if (href.startsWith('#') && href.length > 1) {
-                            out += `<w:hyperlink w:anchor="${xmlEscape(bookmarkName(safeDecode(href.slice(1))))}" w:history="1">${runs}</w:hyperlink>`;
+                            out += `<w:hyperlink w:anchor="${xmlEscape(bookmarkFor(safeDecode(href.slice(1))))}" w:history="1">${runs}</w:hyperlink>`;
                         } else if (/^(https?|mailto|ftp):/i.test(href)) {
                             out += `<w:hyperlink r:id="${relFor(href)}" w:history="1">${runs}</w:hyperlink>`;
                         } else {
@@ -591,7 +598,7 @@ img { display: block; max-width: 100%; height: auto; margin: 1.5em auto; border-
                         const level = Math.min(Math.max(token.depth, 1), 6);
                         const slug = uniqueSlug(inlineText(token.tokens));
                         const id = bookmarkId++;
-                        const name = xmlEscape(bookmarkName(slug));
+                        const name = xmlEscape(bookmarkFor(slug));
                         const runs = `<w:bookmarkStart w:id="${id}" w:name="${name}"/>${inline(token.tokens)}<w:bookmarkEnd w:id="${id}"/>`;
                         out += paragraph({ ...take(), style: `Heading${level}`, indent: ctx.indent || undefined, runs });
                         break;
@@ -611,7 +618,7 @@ img { display: block; max-width: 100%; height: auto; margin: 1.5em auto; border-
                         break;
                     }
                     case 'blockquote':
-                        out += blocks(token.tokens, { indent: ctx.indent, quote: ctx.quote + 1, first: take(), tight: false });
+                        out += blocks(token.tokens, { indent: ctx.indent, quote: ctx.quote + 1, first: take(), tight: false, listLevel: ctx.listLevel });
                         break;
                     case 'list':
                         out += list(token, ctx, take());
@@ -638,6 +645,20 @@ img { display: block; max-width: 100%; height: auto; margin: 1.5em auto; border-
             // An item with nothing in it still shows its bullet (or its box).
             if (first) out += paragraph({ ...first, runs: box });
             return out;
+        }
+
+        /** The bookmark of the heading `slug`, the same for its heading and the links to it. */
+        function bookmarkFor(slug) {
+            let name = bookmarks.get(slug);
+            if (name !== undefined) return name;
+            name = bookmarkName(slug);
+            for (let n = 1; usedBookmarks.has(name); n++) {
+                const tail = `_${n}`;
+                name = bookmarkName(slug).slice(0, 40 - tail.length) + tail;
+            }
+            bookmarks.set(slug, name);
+            usedBookmarks.add(name);
+            return name;
         }
 
         function uniqueSlug(text) {

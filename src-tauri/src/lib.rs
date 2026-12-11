@@ -531,24 +531,36 @@ fn save_document_as(
     Ok(Some(document_for(&path, content)))
 }
 
-/// File > Export (HTML, Word): shows the Save panel for `format` ("html" or "docx"), named
-/// `name`, in the folder of the window's document (`path`; the last opened file's folder while
-/// untitled), and writes `content` (the export the page made) where it says, with the format's
+/// File > Export (HTML, Word): shows the Save panel for the export's format ("html" or "docx"),
+/// named as it says, in the folder of the window's document (its path; the last opened file's
+/// folder while untitled), and writes the export the page made where it says, with the format's
 /// extension (see `export::export_path`). Returns the file written, or `None` when the panel was
-/// cancelled.
+/// cancelled or the file couldn't be written (said here, in a native dialog).
+///
+/// The export comes as the request's raw body, not a JSON array of numbers (several characters
+/// a byte); what to do with it is `ExportRequest`, as JSON in the `x-markydowny-export` header.
 #[tauri::command(async)]
 fn export_document(
     app: AppHandle,
     state: State<'_, AppState>,
-    path: Option<String>,
-    name: String,
-    format: String,
-    content: Vec<u8>,
+    request: tauri::ipc::Request<'_>,
 ) -> Result<Option<String>, save::SaveError> {
+    let failed = |message: String| save::SaveError::Failed { message };
+    // Raw over the IPC protocol; an array of numbers where the IPC falls back to postMessage.
+    let content: std::borrow::Cow<[u8]> = match request.body() {
+        tauri::ipc::InvokeBody::Raw(bytes) => bytes.as_slice().into(),
+        tauri::ipc::InvokeBody::Json(value) => serde_json::from_value::<Vec<u8>>(value.clone())
+            .map_err(|_| failed("The export didn't come as bytes".to_string()))?
+            .into(),
+    };
+    let ExportRequest { path, name, format } = request
+        .headers()
+        .get(EXPORT_HEADER)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| serde_json::from_str(value).ok())
+        .ok_or_else(|| failed("The export came without its name and format".to_string()))?;
     let Some(format) = export::format(&format) else {
-        return Err(save::SaveError::Failed {
-            message: format!("Can't export as {format}"),
-        });
+        return Err(failed(format!("Can't export as {format}")));
     };
     let file = path.filter(|p| !p.is_empty()).map(PathBuf::from);
     let (_, start) = save::save_panel_start(file.as_deref(), &name, || {
@@ -565,12 +577,45 @@ fn export_document(
     let Some(picked) = dialog.blocking_save_file() else {
         return Ok(None);
     };
-    let picked = picked.into_path().map_err(|e| save::SaveError::Failed {
-        message: e.to_string(),
-    })?;
+    let picked = picked.into_path().map_err(|e| failed(e.to_string()))?;
     let (target, replace) = export::export_path(&picked, format);
-    export::write_export(&target, &content, replace)?;
+    if let Err(err) = export::write_export(&target, &content, replace) {
+        // Said here, in a native dialog, rather than left to the page: the webview's alert()
+        // doesn't come up on Linux. A name typed without its extension, when the file with it
+        // is there already, is refused: the panel asked about the name it showed, not that one.
+        let message = match err {
+            save::SaveError::Refused { .. } => {
+                let name = target
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| target.to_string_lossy().into_owned());
+                format!("{name} already exists. Export again and pick it to replace it, or use another name.")
+            }
+            save::SaveError::Failed { message } => message,
+            save::SaveError::Conflict { .. } => format!("Can't export {}", target.display()),
+        };
+        app.dialog()
+            .message(message)
+            .title("Can't export")
+            .kind(MessageDialogKind::Warning)
+            .buttons(MessageDialogButtons::Ok)
+            .blocking_show();
+        return Ok(None);
+    }
+    let target = dunce::canonicalize(&target).unwrap_or(target);
     Ok(Some(target.to_string_lossy().into_owned()))
+}
+
+/// The header `export_document`'s request says what to export in.
+const EXPORT_HEADER: &str = "x-markydowny-export";
+
+/// What `export_document` exports: the window's document (`path`, empty while untitled), the
+/// name to offer, and the format.
+#[derive(serde::Deserialize)]
+struct ExportRequest {
+    path: Option<String>,
+    name: String,
+    format: String,
 }
 
 /// File > Export > PDF…: the window's print dialog, whose Save as PDF (Print to File on Linux,

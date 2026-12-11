@@ -109,6 +109,8 @@ test('the web page holds the document, its title and its styling, and needs noth
     assert.match(page, /<title>Notes &lt;draft&gt; &amp; &quot;more&quot;<\/title>/);
     assert.match(page, /<main>\n<h1 id="hi">Hi<\/h1>\n<p>Text<\/p>\n<\/main>/);
     assert.match(page, /<style>[\s\S]*prefers-color-scheme: dark[\s\S]*@media print[\s\S]*<\/style>/);
+    // Nothing in it runs, whatever raw HTML the body holds.
+    assert.match(page, /<meta http-equiv="Content-Security-Policy" content="script-src 'none'">/);
     // Offline: no stylesheet, script or font from anywhere.
     assert.doesNotMatch(page, /<link|<script|@import|url\(/);
 });
@@ -278,6 +280,27 @@ test('raw HTML gives its text, and characters XML can\'t hold are left out', () 
     assert.match(doc, />bell here</);
 });
 
+test('raw HTML\'s style sheets and scripts are not text in the document', () => {
+    const doc = documentXml('<style>\n.note { color: red }\n</style>\n\n<SCRIPT>alert(1)</SCRIPT>\n\nAfter\n');
+    assert.doesNotMatch(doc, /color: red|alert/);
+    assert.match(doc, />After</);
+});
+
+test('long headings that start alike still get bookmarks of their own', () => {
+    const long = 'a really long heading that goes on and on';
+    const doc = documentXml(`# ${long} one\n\n# ${long} two\n\n[to two](#${long.replace(/ /g, '-')}-two)\n`);
+    const names = [...doc.matchAll(/w:bookmarkStart w:id="\d+" w:name="([^"]+)"/g)].map(m => m[1]);
+    assert.equal(names.length, 2);
+    assert.notEqual(names[0], names[1]);
+    assert.ok(names.every(n => n.length <= 40));
+    assert.match(paragraphWith(doc, 'to two'), new RegExp(`w:anchor="${names[1]}"`));
+});
+
+test('a list in a quote in a list is a level further in', () => {
+    const doc = documentXml('- outer\n\n  > - inner\n');
+    assert.match(paragraphWith(doc, '>inner<'), /<w:ilvl w:val="1"\/>/);
+});
+
 test('a picture\'s format is told by its first bytes', () => {
     assert.equal(exporter.imageType(new Uint8Array(PNG)), 'png');
     assert.equal(exporter.imageType(new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0])), 'jpeg');
@@ -325,7 +348,9 @@ test('the app has File > Export, handled by the front window\'s page', () => {
     assert.match(lib, /app\.emit_to\(label\.as_str\(\), EXPORT_EVENT, format\)/);
     assert.match(lib, /export_document,\n\s*print_document,/);
     assert.match(app, /tauri\.event\.listen\('export', \(event\) => exportDocument\(event\.payload\)\)/);
-    assert.match(app, /invoke\('export_document', \{ path, name, format, content: Array\.from\(bytes\) \}\)/);
+    // The bytes as the raw body, what to do with them in a header the command reads.
+    assert.match(app, /invoke\('export_document', bytes, \{ headers: \{ 'x-markydowny-export': request \} \}\)/);
+    assert.match(lib, /const EXPORT_HEADER: &str = "x-markydowny-export";/);
     assert.match(app, /invoke\('print_document'\)/);
 });
 

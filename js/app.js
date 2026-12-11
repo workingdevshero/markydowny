@@ -83,6 +83,8 @@
     const EXPORT_SRC = 'js/export.js';
     // How long printing waits for the document's images before printing without them.
     const PRINT_IMAGE_WAIT_MS = 5000;
+    // How long Export > PDF's filled #printContent waits for the print to start.
+    const PRINT_START_WAIT_MS = 10000;
     const BLOCK_NAMES = {
         paragraph: 'Paragraph',
         h1: 'Heading 1',
@@ -2442,7 +2444,11 @@
             const bytes = await buildExport(format, source, text);
             if (isDesktop) {
                 const path = source.kind === 'desktop' ? source.path : null;
-                await invoke('export_document', { path, name, format, content: Array.from(bytes) });
+                // The bytes as the request's raw body (a JSON array would take several
+                // characters a byte); the rest as ASCII-only JSON, a header being Latin-1 at most.
+                const request = JSON.stringify({ path, name, format })
+                    .replace(/[\u007f-\uffff]/g, c => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
+                await invoke('export_document', bytes, { headers: { 'x-markydowny-export': request } });
             } else if (handle) {
                 const writable = await handle.createWritable();
                 try {
@@ -2676,9 +2682,14 @@
         await fillPrintContent();
         if (currentSource !== source) return;
         printPrepared = true;
+        let printing = false;
         try {
             if (isDesktop) {
                 await invoke('print_document');
+                // The print may not have started yet (Windows runs it as a script, macOS shows a
+                // sheet): what was filled, its images awaited, stays until afterprint.
+                printing = true;
+                keepPrintPrepared();
                 return;
             }
             const title = document.title;
@@ -2691,8 +2702,24 @@
             window.print();
             // Browsers whose print() returns before the dialog closes still send afterprint.
         } finally {
-            printPrepared = false;
+            if (!printing) printPrepared = false;
         }
+    }
+
+    /** Leaves #printContent as Export > PDF filled it until printing ends (or 10 seconds pass
+     * without it starting). */
+    function keepPrintPrepared() {
+        let timer = null;
+        const done = () => {
+            clearTimeout(timer);
+            window.removeEventListener('beforeprint', started);
+            window.removeEventListener('afterprint', done);
+            printPrepared = false;
+        };
+        const started = () => clearTimeout(timer);
+        window.addEventListener('beforeprint', started, { once: true });
+        window.addEventListener('afterprint', done);
+        timer = setTimeout(done, PRINT_START_WAIT_MS);
     }
 
     /** Edit / Done, Save, Revert, the conflict banner, the unsaved-changes mark and close guard. */
