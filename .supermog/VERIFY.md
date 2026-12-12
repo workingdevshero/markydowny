@@ -323,7 +323,7 @@ CodeMirror, on first edit, never before.
 - **Keyboard.** One toolbar item is in the tab order; arrow keys, Home and End move between
   items. ArrowDown on the block menu opens it at the current style; Enter picks, Escape closes.
 - **Phone width.** Strikethrough, Inline code, Numbered list, Task list and the three inserts move
-  into a *More formatting* (⋯) menu (*Table…*, *Image*, *Horizontal rule*; *Table…* opens the size
+  into a *More options* (⋯) menu (*Table…*, *Image*, *Horizontal rule*; *Table…* opens the size
   picker under ⋯), and the toolbar fits without scrolling sideways.
 - **Spellcheck.** The ⋯ menu is there at every width; at wide widths it holds only *Spellcheck*, a
   checkbox, checked by default. Unchecking it sets `spellcheck="false"` on `.cm-content` (checking

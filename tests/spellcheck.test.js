@@ -75,6 +75,9 @@ test('the More menu has a Spellcheck checkbox, checked, shown at every width', (
     }
     assert.match(html, /\.tool-menu \[data-overflow-item\] \{\s*display: none;/);
     assert.doesNotMatch(html, /\.tool-more \{\s*display: none;/, 'the More button is on screen at every width');
+    // It holds a setting as well as formatting, so neither the button nor the menu says "formatting".
+    assert.match(html, /id="moreButton"[^>]*aria-label="More options" title="More options"/);
+    assert.match(html, /id="moreMenu"[^>]*aria-label="More options"/);
 });
 
 test('the Spellcheck item turns the editor\'s spellcheck off and on, and new editors keep the choice', () => {
