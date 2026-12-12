@@ -165,6 +165,9 @@
     let wordCountTimer = null;
     let codeMirrorLoad = null;
     let toolbarReady = false;
+    // The browser's spellcheck in the editor: on until the reader turns it off in the More menu,
+    // and kept that way for as long as the page is open (every view, every document edited).
+    let spellcheck = true;
     // The editor's view: 'rich' (the markup styled, its markers shown on the cursor's lines),
     // 'markdown' (the plain source) or 'split' (the source beside the rendered document; shown
     // as Markdown at phone widths). Rich unless the reader last chose otherwise.
@@ -1859,6 +1862,7 @@
             },
             topInset: editorTopInset,
             mode: editorModeFor(currentView()),
+            spellcheck,
             isMac: IS_MAC,
             resolveImage: editorImageSrc,
             openLink: openEditorLink,
@@ -3214,6 +3218,7 @@
             if (command === 'bulletList') return state.list === 'bullet';
             if (command === 'orderedList') return state.list === 'ordered';
             if (command === 'taskList') return state.list === 'task';
+            if (command === 'spellcheck') return spellcheck;
             return Boolean(state[command]);
         };
         formatToolbar.querySelectorAll('[data-command]').forEach(el => {
@@ -3250,7 +3255,17 @@
         const item = e.target.closest('[data-command]');
         if (!item) return;
         closeMenus();
-        runFormat(item.dataset.command);
+        if (item.dataset.command === 'spellcheck') toggleSpellcheck();
+        else runFormat(item.dataset.command);
+    }
+
+    /** Turns the browser's spellcheck in the editor off, or back on, leaving the text as it is. */
+    function toggleSpellcheck() {
+        spellcheck = !spellcheck;
+        if (!editing) return;
+        if (editing.cm.setSpellcheck) editing.cm.setSpellcheck(editing.view, spellcheck);
+        renderToolbar();
+        editing.view.focus();
     }
 
     /** The toolbar's inserts: 'table' (opens the size picker), 'image' and 'horizontalRule'. */
@@ -3413,8 +3428,13 @@
         return true;
     }
 
+    /** A menu's items on screen (the overflow menu's copies of toolbar buttons only at narrow widths). */
+    function menuItems(menu) {
+        return [...menu.querySelectorAll('[role^="menuitem"]')].filter(el => el.getClientRects().length > 0);
+    }
+
     function onMenuKeydown(e, menu) {
-        const items = [...menu.querySelectorAll('[role^="menuitem"]')];
+        const items = menuItems(menu);
         const index = items.indexOf(document.activeElement);
         const button = formatToolbar.querySelector(`[aria-controls="${menu.id}"]`);
         let next = null;
@@ -3438,15 +3458,20 @@
         next.focus();
     }
 
-    /** Opens a toolbar menu, focusing its checked item ('checked', or the first), or its last. */
+    /**
+     * Opens a toolbar menu, focusing its checked item ('checked', or the first), or its last.
+     * The checked item is the chosen one of a radio menu (the block style): the More menu's
+     * checkboxes (spellcheck is usually on) open at the top.
+     */
     function openMenu(button, menu, focus) {
         closeMenus();
         menu.hidden = false;
         button.setAttribute('aria-expanded', 'true');
-        const items = [...menu.querySelectorAll('[role^="menuitem"]')];
+        const items = menuItems(menu);
+        const checked = (item) => item.getAttribute('role') === 'menuitemradio' && item.getAttribute('aria-checked') === 'true';
         const target = focus === 'last'
             ? items[items.length - 1]
-            : items.find(item => item.getAttribute('aria-checked') === 'true' && focus === 'checked') || items[0];
+            : items.find(item => focus === 'checked' && checked(item)) || items[0];
         if (target) target.focus();
     }
 

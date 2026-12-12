@@ -325,6 +325,10 @@ CodeMirror, on first edit, never before.
 - **Phone width.** Strikethrough, Inline code, Numbered list, Task list and the three inserts move
   into a *More formatting* (⋯) menu (*Table…*, *Image*, *Horizontal rule*; *Table…* opens the size
   picker under ⋯), and the toolbar fits without scrolling sideways.
+- **Spellcheck.** The ⋯ menu is there at every width; at wide widths it holds only *Spellcheck*, a
+  checkbox, checked by default. Unchecking it sets `spellcheck="false"` on `.cm-content` (checking
+  sets `"true"`) and `aria-checked` to match, without touching the text or selection; the choice
+  holds through typing and switching between Rich, Markdown and Split.
 - **Insert table.** The table button (`#tableButton`) opens a grid (`#tablePicker`, 8 columns by 6
   rows); hovering or arrowing over it highlights the size and reads it out below ("3 × 2"; the
   header row counts). Picking inserts an empty GFM table on lines of its own, with a blank line
