@@ -1591,8 +1591,13 @@
             display: inline-flex;
         }
 
-        /* The overflow menu only at narrow widths, holding what the toolbar has no room for. */
+        /* The overflow menu: the editor's settings (spellcheck), and at narrow widths what the
+           toolbar has no room for. */
         .tool-more {
+            margin-left: auto;
+        }
+
+        .tool-menu [data-overflow-item] {
             display: none;
         }
 
@@ -2100,9 +2105,12 @@
                 display: none;
             }
 
-            .tool-more {
-                display: inline-flex;
-                margin-left: auto;
+            .tool-menu .tool-menu-item[data-overflow-item] {
+                display: flex;
+            }
+
+            .tool-menu .tool-menu-separator[data-overflow-item] {
+                display: block;
             }
 
             .tool-block {
@@ -2641,18 +2649,20 @@
                     <div class="table-size" id="tableSize" aria-hidden="true"></div>
                 </div>
                 <div class="tool-menu-wrap tool-more">
-                    <button class="tool" id="moreButton" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="moreMenu" aria-label="More formatting" title="More formatting" data-tool>
+                    <button class="tool" id="moreButton" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="moreMenu" aria-label="More options" title="More options" data-tool>
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg>
                     </button>
-                    <div class="tool-menu" id="moreMenu" role="menu" aria-label="More formatting" hidden>
-                        <button class="tool-menu-item" type="button" role="menuitemcheckbox" aria-checked="false" tabindex="-1" data-command="strikethrough">Strikethrough</button>
-                        <button class="tool-menu-item" type="button" role="menuitemcheckbox" aria-checked="false" tabindex="-1" data-command="code">Inline code</button>
-                        <button class="tool-menu-item" type="button" role="menuitemcheckbox" aria-checked="false" tabindex="-1" data-command="orderedList">Numbered list</button>
-                        <button class="tool-menu-item" type="button" role="menuitemcheckbox" aria-checked="false" tabindex="-1" data-command="taskList">Task list</button>
-                        <div class="tool-menu-separator" role="separator"></div>
-                        <button class="tool-menu-item" type="button" role="menuitem" tabindex="-1" data-action="table">Table…</button>
-                        <button class="tool-menu-item" type="button" role="menuitem" tabindex="-1" data-action="image">Image</button>
-                        <button class="tool-menu-item" type="button" role="menuitem" tabindex="-1" data-action="horizontalRule">Horizontal rule</button>
+                    <div class="tool-menu" id="moreMenu" role="menu" aria-label="More options" hidden>
+                        <button class="tool-menu-item" type="button" role="menuitemcheckbox" aria-checked="false" tabindex="-1" data-command="strikethrough" data-overflow-item>Strikethrough</button>
+                        <button class="tool-menu-item" type="button" role="menuitemcheckbox" aria-checked="false" tabindex="-1" data-command="code" data-overflow-item>Inline code</button>
+                        <button class="tool-menu-item" type="button" role="menuitemcheckbox" aria-checked="false" tabindex="-1" data-command="orderedList" data-overflow-item>Numbered list</button>
+                        <button class="tool-menu-item" type="button" role="menuitemcheckbox" aria-checked="false" tabindex="-1" data-command="taskList" data-overflow-item>Task list</button>
+                        <div class="tool-menu-separator" role="separator" data-overflow-item></div>
+                        <button class="tool-menu-item" type="button" role="menuitem" tabindex="-1" data-action="table" data-overflow-item>Table…</button>
+                        <button class="tool-menu-item" type="button" role="menuitem" tabindex="-1" data-action="image" data-overflow-item>Image</button>
+                        <button class="tool-menu-item" type="button" role="menuitem" tabindex="-1" data-action="horizontalRule" data-overflow-item>Horizontal rule</button>
+                        <div class="tool-menu-separator" role="separator" data-overflow-item></div>
+                        <button class="tool-menu-item" type="button" role="menuitemcheckbox" aria-checked="true" tabindex="-1" data-command="spellcheck">Spellcheck</button>
                     </div>
                 </div>
             </div>

@@ -209,12 +209,13 @@ function pageStyleNonce() {
 
 /**
  * An editor for `doc` in `parent`. options: { lineSeparator, onChange(update), onSelect(update),
- * onUpdate(update), topInset(), mode, isMac, resolveImage(src), openLink(href),
+ * onUpdate(update), topInset(), mode, spellcheck, isMac, resolveImage(src), openLink(href),
  * renderInline(markdown) }: lineSeparator is kept for every line break, so the text reads back
  * with the file's own line endings; onChange runs after each change to the text, onSelect after
  * each change to the selection alone, onUpdate after anything that can change the formatting at
  * the cursor (the text, the selection, or more of the document parsed); topInset is how much of
  * the window's top is covered (sticky bars), which scrolling the cursor into view stays clear of.
+ * spellcheck turns the browser's spellcheck on (the default) or off (setSpellcheck switches it).
  * mode is 'rich' or 'markdown' (setMode switches it); the rest is for Rich mode: resolveImage
  * gives an image's URL (or a promise of it), openLink opens a link ⌘-clicked (Ctrl-clicked off a
  * Mac), renderInline renders a table cell's markdown as HTML.
@@ -225,7 +226,7 @@ export function createEditor(parent, doc, options = {}) {
 
 /** The editor's state for `doc`, with the options createEditor takes (no view needed). */
 export function createState(doc, options = {}) {
-    const { lineSeparator = '\n', onChange = () => {}, onSelect = () => {}, onUpdate = () => {}, topInset = () => 0, mode = 'markdown' } = options;
+    const { lineSeparator = '\n', onChange = () => {}, onSelect = () => {}, onUpdate = () => {}, topInset = () => 0, mode = 'markdown', spellcheck = true } = options;
     return EditorState.create({
         doc,
         extensions: [
@@ -246,7 +247,8 @@ export function createState(doc, options = {}) {
             keymap.of([...searchKeymap, ...defaultKeymap, ...historyKeymap]),
             theme,
             EditorView.cspNonce.of(pageStyleNonce()),
-            EditorView.contentAttributes.of({ 'aria-label': 'Markdown source', spellcheck: 'true' }),
+            EditorView.contentAttributes.of({ 'aria-label': 'Markdown source' }),
+            spellcheckCompartment.of(spellcheckExtension(spellcheck)),
             EditorView.scrollMargins.of(() => ({ top: topInset() })),
             EditorView.updateListener.of(update => {
                 if (update.docChanged) onChange(update);
@@ -257,6 +259,24 @@ export function createState(doc, options = {}) {
             }),
         ],
     });
+}
+
+// The browser's spellcheck on the text, on unless the reader turns it off. Its own compartment, so
+// turning it on or off leaves the text, selection and undo history as they are.
+const spellcheckCompartment = new Compartment();
+
+function spellcheckExtension(on) {
+    return EditorView.contentAttributes.of({ spellcheck: on ? 'true' : 'false' });
+}
+
+/** Turns the browser's spellcheck in `view` on or off. */
+export function setSpellcheck(view, on) {
+    view.dispatch({ effects: spellcheckCompartment.reconfigure(spellcheckExtension(on)) });
+}
+
+/** Whether the browser's spellcheck is on in `state`. */
+export function spellcheckOn(state) {
+    return state.facet(EditorView.contentAttributes).some(attrs => attrs.spellcheck === 'true');
 }
 
 const INLINE_NODES = {

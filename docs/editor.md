@@ -77,6 +77,10 @@ Press <kbd>⌘F</kbd> (<kbd>Ctrl+F</kbd>) while editing to open find and replace
 
 While you're reading rather than editing, <kbd>⌘F</kbd> is the browser's own find.
 
+## Spellcheck
+
+The browser's spellcheck underlines misspelled words while you edit, in every view: Rich, Markdown and Split. To turn it off, open the **⋯** menu at the right of the formatting toolbar and uncheck **Spellcheck**; the underlines go at once, and your text, cursor and undo history stay as they were. Check it again to turn spellcheck back on. The choice holds until you reload the page or close the window.
+
 ## Word count
 
 While editing, the header shows how many words the document has, and how many are selected (*37 of 1,204 words*). It counts the words a reader sees: link text, image alt text and code count, while markup, link URLs, HTML tags and comments don't. Chinese and Japanese characters count one word each. The count isn't shown on narrow windows.
