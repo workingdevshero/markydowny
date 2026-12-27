@@ -64,9 +64,6 @@ jobs:
     # It holds the Apple secrets and only lets main in, where every change was reviewed. A pull
     # request or a dry run of another branch goes without it, and so without the secrets.
     environment: ${{ (inputs.tag || github.ref == 'refs/heads/main') && 'mac-signing' || '' }}
-    outputs:
-      # Whether the .dmg is signed with the Developer ID and notarized, for the release notes.
-      notarized: ${{ steps.signing.outputs.notarized }}
     # A universal build compiles everything twice, once per architecture.
     timeout-minutes: 90
     # As in ci.yml's desktop job: no debug info and no incremental artifacts keep linking light,
@@ -525,28 +522,14 @@ jobs:
         run: |
           sha256sum -- * > SHA256SUMS.txt
           cat SHA256SUMS.txt
-      # A notarized .dmg opens like any other; one that isn't needs the quarantine flag cleared.
+      # Set up signing stops a tagged build that can't be notarized, so every release's .dmg is.
       - name: Release notes
-        env:
-          NOTARIZED: ${{ needs.mac.outputs.notarized }}
         run: |
-          if [[ "$NOTARIZED" == "true" ]]; then
-            cat > notes.md <<'NOTES'
+          cat > notes.md <<'NOTES'
           ## Installing
 
           **macOS** (Apple silicon and Intel, macOS 12 or later): open the `.dmg` and drag Markydowny to Applications. It's signed and notarized by Apple.
           NOTES
-          else
-            cat > notes.md <<'NOTES'
-          ## Installing
-
-          **macOS** (Apple silicon and Intel, macOS 12 or later): open the `.dmg` and drag Markydowny to Applications. This build isn't notarized, so macOS refuses to open a copy downloaded with a browser. Clear the quarantine flag once:
-
-              xattr -dr com.apple.quarantine /Applications/Markydowny.app
-
-          Or download it with `gh release download`, which doesn't set the flag.
-          NOTES
-          fi
           cat >> notes.md <<'NOTES'
 
           **Linux** (x86_64 and arm64): the `.deb` and `.AppImage` need glibc 2.35 or newer: Ubuntu 22.04, Debian 12, Fedora 36 and later.
@@ -557,9 +540,8 @@ jobs:
           NOTES
       # The release starts as a draft so every file is attached before anyone can see it, then the
       # next step publishes it. Re-running a tag whose release is still a draft (a run that failed
-      # part way) replaces its files and notes rather than making a second release, so the notes
-      # say whether the .dmg now attached is notarized. A release that's already published is left
-      # alone.
+      # part way) replaces its files and notes rather than making a second release. A release
+      # that's already published is left alone.
       - name: Create or update the draft release
         run: |
           draft=$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate \
