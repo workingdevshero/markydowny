@@ -142,7 +142,7 @@ test('the release job attaches everything to a draft, with checksums, and re-run
     assert.match(release, /gh release create "\$TAG" artifacts\/\* --draft /);
     assert.match(release, /sha256sum -- \* > SHA256SUMS\.txt/);
     assert.match(release, /gh release upload "\$TAG" artifacts\/\* --clobber/);
-    // A re-run's notes follow its build (notarized or not), not the first run's.
+    // A re-run replaces the draft's notes rather than keeping the first run's.
     assert.match(release, /gh release edit "\$TAG" --notes-file full-notes\.md/);
     assert.match(release, /need glibc 2\.35 or newer: Ubuntu 22\.04, Debian 12, Fedora 36 and later\./);
     assert.match(release, /SmartScreen warns the first time\. Windows: click \*\*More info\*\*, then \*\*Run anyway\*\*\./);
