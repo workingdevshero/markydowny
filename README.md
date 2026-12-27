@@ -153,8 +153,8 @@ Releases are built by [`.github/workflows/release.yml`](.github/workflows/releas
 
 1. Bump the version in `package.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json` in a pull request.
 2. Merge it. [`.github/workflows/tag-release.yml`](.github/workflows/tag-release.yml) tags the merged commit
-   `v1.2.0` and starts the release workflow on that tag. If `v1.2.0` already has a release, or tags another
-   commit, it does nothing. Re-running it after a failed start runs the release workflow on the tag it made.
+   `v1.2.0` and runs the release workflow for that tag. If `v1.2.0` already has a release, or tags another
+   commit, it does nothing.
    A version with a hyphen (`1.2.0-beta.1`) makes a prerelease, whose `.deb` is versioned `1.2.0~beta.1` so
    the release upgrades it.
 3. The workflow checks the tag against the three files (`node scripts/check-release-version.mjs v1.2.0` does
@@ -162,18 +162,19 @@ Releases are built by [`.github/workflows/release.yml`](.github/workflows/releas
    and arm64, and an installer (`-setup.exe`) and `.msi` for Windows on x64, and attaches them, with
    `SHA256SUMS.txt`, to a release, which it publishes once every file is attached. A prerelease has no `.msi`:
    WiX only takes a numeric prerelease. It shows up on the
-   [releases page](https://github.com/workingdevshero/markydowny/releases) about 20 minutes after the tag is pushed.
+   [releases page](https://github.com/workingdevshero/markydowny/releases) about 20 minutes after the pull request merges.
 
-Pushing a tag by hand still works: `git tag v1.2.0 && git push origin v1.2.0` on a commit with the version
-already bumped releases it. tag-release.yml skips a version that already has a release, so the two never make
-two releases. If a run fails part way, its release stays a draft; re-running the workflow for the tag replaces the
-draft's files and notes, then publishes it. A tag whose release is already published isn't rebuilt. Builds have crash reporting on, and upload
+A tag pushed by hand releases nothing. If a run fails part way, its release stays a draft; re-running that run's
+failed jobs replaces the draft's files and notes, then publishes it. A tag whose release is already published isn't rebuilt. Builds have crash reporting on, and upload
 their symbols, when the `BUGSPLAT_DATABASE`, `SYMBOL_UPLOAD_CLIENT_ID` and `SYMBOL_UPLOAD_CLIENT_SECRET`
-repository secrets are set; the run summary says when they aren't. The Mac build is signed with the
-Developer ID and notarized when the `APPLE_CERTIFICATE_P12`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_TEAM_ID`,
-`APPLE_API_KEY_P8`, `APPLE_API_KEY_ID` and `APPLE_API_ISSUER_ID` secrets are set, and signed ad hoc and not
-notarized when they aren't (a fork's pull request); the run summary says which. Pull requests that change the
+repository secrets are set; the run summary says when they aren't. Pull requests that change the
 release build run the same builds without releasing, as does running the workflow by hand from the Actions tab.
+
+The Mac build is signed with the Developer ID and notarized with the secrets `APPLE_CERTIFICATE_P12`,
+`APPLE_CERTIFICATE_PASSWORD`, `APPLE_TEAM_ID`, `APPLE_API_KEY_P8`, `APPLE_API_KEY_ID` and `APPLE_API_ISSUER_ID`.
+Keep them only in the `mac-signing` environment, which lets nothing but `main` in: a copy on the repository or the
+organization could be read from any branch. So releases and dry runs of `main` are signed. A pull request's Mac
+build is signed ad hoc and not notarized, and a release stops if a secret is missing.
 
 To install a release on a Mac:
 
@@ -182,8 +183,7 @@ gh release download --repo workingdevshero/markydowny --pattern '*.dmg'
 open Markydowny-*-universal.dmg   # then drag Markydowny to Applications
 ```
 
-The Mac build is notarized, so it opens like any other app, however it was downloaded. (A release built
-without the Apple secrets isn't, and its notes say how to open it.) The Linux packages need glibc 2.35 or
+The Mac build is notarized, so it opens like any other app, however it was downloaded. The Linux packages need glibc 2.35 or
 newer (Ubuntu 22.04, Debian 12, Fedora 36 and later). The Windows installers aren't code-signed yet, so
 SmartScreen warns the first time one runs: click **More info**, then **Run anyway**. See
 [Download](https://markydowny.com/docs/install/#windows) for making it the default for `.md` files.

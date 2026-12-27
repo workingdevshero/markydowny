@@ -1,11 +1,11 @@
 name: Tag release
 
 # A commit on main that changes the version in package.json, src-tauri/Cargo.toml and
-# src-tauri/tauri.conf.json is tagged v<version>, and release.yml is started on that tag, so
-# merging a version bump is all a release takes. When v<version> already has a release, or is a
-# tag on another commit (one pushed by hand, say), nothing happens. A tag on this commit with no
-# release yet is a run whose dispatch failed, so release.yml is started again. workflow_dispatch on
-# main does the same for the commit main is at.
+# src-tauri/tauri.conf.json is tagged v<version>, and release.yml then builds and publishes it from
+# here, so merging a version bump is all a release takes. When v<version> already has a release, or
+# is a tag on another commit (one pushed by hand, say), nothing happens. A tag on this commit with
+# no release yet is a run that failed, so it's released. workflow_dispatch on main does the same for
+# the commit main is at. To retry a release that failed part way, re-run this run's failed jobs.
 on:
   push:
     branches: [main]
@@ -15,7 +15,7 @@ on:
       - src-tauri/tauri.conf.json
   workflow_dispatch:
 
-# Nothing by default; only the tag job can write.
+# Nothing by default; each job says what it can write.
 permissions: {}
 
 # One group per commit: GitHub keeps only one pending run in a group, so a shared group would
@@ -31,10 +31,12 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    # contents to create the tag, actions to start release.yml on it.
+    # To create the tag.
     permissions:
       contents: write
-      actions: write
+    outputs:
+      # The tag to release, or empty when there's nothing to do.
+      tag: ${{ steps.tag.outputs.tag }}
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -45,9 +47,8 @@ jobs:
       # Fails, naming the file, when the three files disagree.
       - id: version
         run: node scripts/check-release-version.mjs
-      # A tag made with the workflow's token doesn't trigger release.yml's push event, so the
-      # release is started with workflow_dispatch on the tag, which does.
-      - name: Tag the commit and start the release
+      - name: Tag the commit
+        id: tag
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
@@ -64,10 +65,22 @@ jobs:
             echo "$tag already tags $tagged, not $GITHUB_SHA, so nothing was tagged or released." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          # A tag already on this commit is left from a run whose dispatch failed; re-running
-          # release.yml on it updates any draft it made rather than adding a second release.
+          # A tag already on this commit is left from a run that failed before it made a release.
           if [[ -z "$tagged" ]]; then
             gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$tag" -f sha="$GITHUB_SHA" > /dev/null
           fi
-          gh workflow run release.yml --ref "$tag"
-          echo "Tagged $GITHUB_SHA as $tag and started the release workflow on it." >> "$GITHUB_STEP_SUMMARY"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "Tagged $GITHUB_SHA as $tag. The release is built next." >> "$GITHUB_STEP_SUMMARY"
+
+  # Part of this run and not started on the tag, so that it runs from main: the environment with the
+  # Apple secrets lets nothing else in, and anyone who can push could put a tag on any commit. It
+  # builds the commit that was just tagged.
+  release:
+    needs: tag
+    if: needs.tag.outputs.tag
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release.yml
+    with:
+      tag: ${{ needs.tag.outputs.tag }}
+    secrets: inherit

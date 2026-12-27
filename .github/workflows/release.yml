@@ -1,14 +1,18 @@
 name: Release
 
-# Pushing a version tag (v1.2.0, or v1.2.0-beta.1 for a prerelease) builds the desktop app for
-# macOS, Linux and Windows, attaches it to a release and publishes the release once every file is there.
-# workflow_dispatch on a tag releases it too: tag-release.yml starts it that way when a version
-# bump merges, since a tag it creates doesn't trigger the push. Pull requests that change the
-# release build, and workflow_dispatch on any branch, run the same builds as a dry run:
-# everything except the release job.
+# Builds the desktop app for macOS, Linux and Windows, attaches it to a release and publishes the
+# release once every file is there. tag-release.yml calls it with the tag it made (v1.2.0, or
+# v1.2.0-beta.1 for a prerelease) when a version bump merges. A tag pushed by hand releases nothing:
+# the run has to come from main, because that's all the environment with the Apple secrets lets in.
+# Pull requests that change the release build, and workflow_dispatch on any branch, run the same
+# builds as a dry run: everything except the release job.
 on:
-  push:
-    tags: ["v*"]
+  workflow_call:
+    inputs:
+      tag:
+        description: The version tag to release. It's on the commit that this runs on.
+        required: true
+        type: string
   pull_request:
     paths:
       - .github/workflows/release.yml
@@ -26,8 +30,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: release-${{ github.ref }}
-  # A newer push to a PR supersedes its dry run; a tag's run always finishes.
+  group: release-${{ inputs.tag || github.ref }}
+  # A newer push to a PR supersedes its dry run; a release always finishes.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -42,12 +46,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      # On a tag, the tag must match package.json, src-tauri/Cargo.toml and tauri.conf.json, or
+      # For a release, the tag must match package.json, src-tauri/Cargo.toml and tauri.conf.json, or
       # the run stops here, naming the file that's wrong. A dry run checks the three agree.
       - id: check
+        env:
+          TAG: ${{ inputs.tag }}
         run: |
-          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
-            node scripts/check-release-version.mjs "$GITHUB_REF_NAME"
+          if [[ -n "$TAG" ]]; then
+            node scripts/check-release-version.mjs "$TAG"
           else
             node scripts/check-release-version.mjs
           fi
@@ -55,6 +61,9 @@ jobs:
   mac:
     needs: version
     runs-on: macos-latest
+    # It holds the Apple secrets and only lets main in, where every change was reviewed. A pull
+    # request or a dry run of another branch goes without it, and so without the secrets.
+    environment: ${{ (inputs.tag || github.ref == 'refs/heads/main') && 'mac-signing' || '' }}
     outputs:
       # Whether the .dmg is signed with the Developer ID and notarized, for the release notes.
       notarized: ${{ steps.signing.outputs.notarized }}
@@ -82,11 +91,11 @@ jobs:
             ~/.cargo/registry
             .crashpad-cache
           key: release-${{ runner.os }}-universal-${{ hashFiles('src-tauri/Cargo.lock', 'rust-toolchain.toml') }}
-      # With the Apple secrets (tags, workflow_dispatch and this repository's PRs), the app is
-      # signed with the Developer ID and notarized. Without them (a fork's PR) it's signed ad hoc
-      # and not notarized. The certificate and the notarytool profile go into a temporary
-      # keychain, which the clean-up step deletes. No secret, nor anything made from one, is
-      # printed: the derived values are masked.
+      # With the Apple secrets (a release, or a dry run of main), the app is signed with the
+      # Developer ID and notarized. Without them (a pull request, or a dry run of another branch)
+      # it's signed ad hoc and not notarized, and a release stops. The certificate and the
+      # notarytool profile go into a temporary keychain, which the clean-up step deletes. No secret,
+      # nor anything made from one, is printed: the derived values are masked.
       - name: Set up signing
         id: signing
         env:
@@ -96,15 +105,19 @@ jobs:
           APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
           APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
           APPLE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
+          TAG: ${{ inputs.tag }}
         run: |
           names=(APPLE_CERTIFICATE_P12 APPLE_CERTIFICATE_PASSWORD APPLE_TEAM_ID APPLE_API_KEY_P8 APPLE_API_KEY_ID APPLE_API_ISSUER_ID)
           missing=()
           for name in "${names[@]}"; do
             [[ -n "${!name}" ]] || missing+=("$name")
           done
-          if (( ${#missing[@]} == ${#names[@]} )); then
+          if [[ -n "$TAG" ]] && (( ${#missing[@]} )); then
+            echo "::error::$TAG can't be released unsigned. The mac-signing environment needs: ${missing[*]}"
+            exit 1
+          elif (( ${#missing[@]} == ${#names[@]} )); then
             echo "notarized=false" >> "$GITHUB_OUTPUT"
-            echo "macOS: ad-hoc signed and **not notarized**: the Apple signing secrets aren't set (a fork's pull request). Gatekeeper blocks this .dmg on other Macs." >> "$GITHUB_STEP_SUMMARY"
+            echo "macOS: ad-hoc signed and **not notarized**: the Apple signing secrets are only there for main. Gatekeeper blocks this .dmg on other Macs." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           elif (( ${#missing[@]} )); then
             echo "::error::Some Apple signing secrets are set but not these: ${missing[*]}"
@@ -191,7 +204,7 @@ jobs:
           fi
       # One .dSYM per architecture: Tauri lipos the binaries of a universal build, not the dSYMs.
       - name: Upload symbols
-        if: github.ref_type == 'tag'
+        if: inputs.tag
         # A failed upload leaves crashes unsymbolicated, but shouldn't hold back the release.
         continue-on-error: true
         env:
@@ -337,7 +350,7 @@ jobs:
             echo "Linux ${{ matrix.arch }}: crash reporting is **off**: the BUGSPLAT_DATABASE secret isn't set." >> "$GITHUB_STEP_SUMMARY"
           fi
       - name: Upload symbols
-        if: github.ref_type == 'tag'
+        if: inputs.tag
         continue-on-error: true
         env:
           SYMBOL_UPLOAD_CLIENT_ID: ${{ secrets.SYMBOL_UPLOAD_CLIENT_ID }}
@@ -442,7 +455,7 @@ jobs:
           fi
       # BugSplat reads the .pdb itself, so there's no dump_syms (-m) step as on the other platforms.
       - name: Upload symbols
-        if: github.ref_type == 'tag'
+        if: inputs.tag
         continue-on-error: true
         shell: bash
         env:
@@ -465,8 +478,8 @@ jobs:
           if-no-files-found: error
 
   release:
-    # Only for a tag, pushed or dispatched on: dry runs stop after the builds.
-    if: github.ref_type == 'tag'
+    # Only for a tag from tag-release.yml: dry runs stop after the builds.
+    if: inputs.tag
     needs: [version, mac, linux, windows]
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -474,7 +487,7 @@ jobs:
       contents: write
     env:
       GH_TOKEN: ${{ github.token }}
-      TAG: ${{ github.ref_name }}
+      TAG: ${{ inputs.tag }}
       VERSION: ${{ needs.version.outputs.version }}
       PRERELEASE: ${{ needs.version.outputs.prerelease }}
     steps:

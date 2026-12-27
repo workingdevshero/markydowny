@@ -112,10 +112,10 @@ function jobs() {
     return result;
 }
 
-test('the release workflow runs on v* tags, and dry-runs on PRs and workflow_dispatch', () => {
+test('tag-release.yml starts a release, and PRs and workflow_dispatch are dry runs', () => {
     const on = workflow.split(/^on:\n/m)[1].split(/^\S/m)[0];
-    assert.match(on, /^ {2}push:\n {4}tags: \["v\*"\]\n/m);
-    assert.doesNotMatch(on, /branches:/, 'pushing a branch never releases');
+    assert.match(on, /^ {2}workflow_call:\n {4}inputs:\n {6}tag:\n(?: {8}.*\n)*? {8}required: true\n/m);
+    assert.doesNotMatch(on, /push:/, 'a pushed tag or branch never releases');
     assert.match(on, /^ {2}pull_request:\n {4}paths:\n(?: {6}- .*\n)*? {6}- \.github\/workflows\/release\.yml\n/m);
     assert.match(on, /^ {2}workflow_dispatch:/m);
     assert.deepEqual(Object.keys(jobs()), ['version', 'mac', 'linux', 'windows', 'release']);
@@ -131,9 +131,9 @@ test('only the release job can write, and it runs only for a tag, after every bu
     }
     const release = all.release;
     assert.match(release, /^ {4}permissions:\n {6}contents: write\n(?! {6})/m);
-    // A tag pushed by hand, or one tag-release.yml made and dispatched this workflow on. Pull
-    // requests and dispatches on a branch have a branch ref, so they never get here.
-    assert.match(release, /^ {4}if: github\.ref_type == 'tag'$/m);
+    // Only tag-release.yml passes a tag. Pull requests and dispatches have none, so they never get here.
+    assert.match(release, /^ {4}if: inputs\.tag$/m);
+    assert.match(release, /^ {6}TAG: \$\{\{ inputs\.tag \}\}$/m);
     assert.match(release, /^ {4}needs: \[version, mac, linux, windows\]$/m);
 });
 
@@ -158,15 +158,11 @@ test('the release job publishes the release once every file is attached', () => 
     // A prerelease isn't marked latest; a release is.
     assert.match(step, /latest=\(--latest\)/);
     assert.match(step, /\[\[ "\$PRERELEASE" == "true" \]\] && latest=\(--latest=false\)/);
-    // Only a tag publishes, pushed or dispatched on: a dry run (a pull request, or a dispatch on a
-    // branch) never reaches the release job. The event isn't part of the condition because
-    // tag-release.yml starts the release with workflow_dispatch on the tag, not a push.
-    assert.match(release, /^ {4}if: github\.ref_type == 'tag'$/m);
 });
 
 test('the builds are the ones the release promises', () => {
     const { mac, linux, windows, version } = jobs();
-    assert.match(version, /node scripts\/check-release-version\.mjs "\$GITHUB_REF_NAME"/);
+    assert.match(version, /node scripts\/check-release-version\.mjs "\$TAG"/);
     assert.match(mac, /runs-on: macos-latest/);
     assert.match(mac, /scripts\/release-mac\.sh --arch universal --identity "\$SIGNING_IDENTITY" --notary-profile markydowny-notary\n/);
     assert.match(mac, /scripts\/release-mac\.sh --arch universal --identity - --no-notarize/);
@@ -182,7 +178,7 @@ test('the builds are the ones the release promises', () => {
         assert.match(text, /needs: version/, `${id} waits for the version check`);
         assert.match(text, /BUGSPLAT_DATABASE: \$\{\{ secrets\.BUGSPLAT_DATABASE \}\}/, `${id} reads the database from the secret`);
         // Symbols are uploaded only for a tag, and a missing secret is a note, not a failure.
-        assert.match(text, /- name: Upload symbols\n\s+if: github\.ref_type == 'tag'\n/);
+        assert.match(text, /- name: Upload symbols\n\s+if: inputs\.tag\n/);
         assert.match(text, /crash reporting is \*\*off\*\*/);
     }
 });
@@ -207,7 +203,7 @@ test('the Mac build is signed with the Developer ID and notarized when the Apple
     for (const name of ['APPLE_CERTIFICATE_P12', 'APPLE_CERTIFICATE_PASSWORD', 'APPLE_TEAM_ID', 'APPLE_API_KEY_P8', 'APPLE_API_KEY_ID', 'APPLE_API_ISSUER_ID']) {
         assert.match(setUp, new RegExp(`${name}: \\$\\{\\{ secrets\\.${name} \\}\\}`), name);
     }
-    // Without any of them (a fork's PR) the build is ad hoc, and the summary says so.
+    // Without any of them (a pull request) the build is ad hoc, and the summary says so.
     assert.match(setUp, /echo "notarized=false"/);
     assert.match(setUp, /\*\*not notarized\*\*/);
     // A temporary keychain with a random, masked password, which codesign can use unprompted.
@@ -231,6 +227,31 @@ test('the Mac build is signed with the Developer ID and notarized when the Apple
     assert.match(cleanUp, /security delete-keychain "\$RUNNER_TEMP\/markydowny-signing\.keychain-db"/);
     assert.match(cleanUp, /rm -f "\$RUNNER_TEMP\/developer-id\.p12" "\$RUNNER_TEMP\/notary-key\.p8"/);
     assert.match(mac, /^ {6}notarized: \$\{\{ steps\.signing\.outputs\.notarized \}\}$/m);
+});
+
+test('only the Mac job of a release or of main gets the environment that holds the Apple secrets', () => {
+    const { mac, ...others } = jobs();
+    assert.match(mac, /^ {4}environment: \$\{\{ \(inputs\.tag \|\| github\.ref == 'refs\/heads\/main'\) && 'mac-signing' \|\| '' \}\}$/m);
+    for (const [id, text] of Object.entries(others)) assert.doesNotMatch(text, /secrets\.APPLE_|environment:/, id);
+});
+
+test('a release stops without the Apple secrets, and a dry run carries on unsigned', () => {
+    const script = step(jobs().mac, 'Set up signing').split(/ {8}run: \|\n/)[1].replace(/^ {10}/gm, '');
+    const setUp = tag => {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'markydowny-signing-'));
+        const output = path.join(dir, 'output');
+        const names = ['APPLE_CERTIFICATE_P12', 'APPLE_CERTIFICATE_PASSWORD', 'APPLE_TEAM_ID', 'APPLE_API_KEY_P8', 'APPLE_API_KEY_ID', 'APPLE_API_ISSUER_ID'];
+        const r = spawnSync('bash', ['-e', '-c', script], {
+            encoding: 'utf8',
+            env: { PATH: process.env.PATH, TAG: tag, GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: path.join(dir, 'summary'), ...Object.fromEntries(names.map(name => [name, ''])) },
+        });
+        return { status: r.status, stdout: r.stdout, output: fs.existsSync(output) ? fs.readFileSync(output, 'utf8') : '' };
+    };
+    const release = setUp('v1.2.0');
+    assert.equal(release.status, 1);
+    assert.match(release.stdout, /::error::v1\.2\.0 can't be released unsigned\. The mac-signing environment needs: APPLE_CERTIFICATE_P12 /);
+    assert.equal(release.output, '');
+    assert.deepEqual(setUp(''), { status: 0, stdout: '', output: 'notarized=false\n' });
 });
 
 test('the Apple secrets are never printed, only written to the files the clean-up deletes', () => {
