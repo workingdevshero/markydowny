@@ -226,7 +226,6 @@ test('the Mac build is signed with the Developer ID and notarized when the Apple
     assert.match(cleanUp, /^ {8}if: always\(\)$/m);
     assert.match(cleanUp, /security delete-keychain "\$RUNNER_TEMP\/markydowny-signing\.keychain-db"/);
     assert.match(cleanUp, /rm -f "\$RUNNER_TEMP\/developer-id\.p12" "\$RUNNER_TEMP\/notary-key\.p8"/);
-    assert.match(mac, /^ {6}notarized: \$\{\{ steps\.signing\.outputs\.notarized \}\}$/m);
 });
 
 test('only the Mac job of a release or of main gets the environment that holds the Apple secrets', () => {
@@ -262,15 +261,10 @@ test('the Apple secrets are never printed, only written to the files the clean-u
     }
 });
 
-test('the release notes keep the quarantine workaround only for a build that isn\'t notarized', () => {
+test('the release notes say the Mac build is notarized, which every release is', () => {
     const notes = step(jobs().release, 'Release notes');
-    assert.match(notes, /NOTARIZED: \$\{\{ needs\.mac\.outputs\.notarized \}\}/);
-    const [notarized, rest] = notes.split(/^ {10}else$/m);
-    const [unnotarized] = rest.split(/^ {10}fi$/m);
-    assert.match(notarized, /if \[\[ "\$NOTARIZED" == "true" \]\]/);
-    assert.match(notarized, /signed and notarized by Apple/);
-    assert.doesNotMatch(notarized, /xattr|quarantine/);
-    assert.match(unnotarized, /xattr -dr com\.apple\.quarantine \/Applications\/Markydowny\.app/);
+    assert.match(notes, /signed and notarized by Apple/);
+    assert.doesNotMatch(notes, /xattr|quarantine|NOTARIZED/);
 });
 
 test('a prerelease .deb is versioned to sort before the release, as dpkg reads it', () => {
